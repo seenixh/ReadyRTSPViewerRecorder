@@ -1,0 +1,38 @@
+RTSP Recorder - third-party software
+====================================
+
+RTSP Recorder includes the following components, each under its own license.
+
+LibVLC (VideoLAN.LibVLC.Windows 3.0.24)
+  Video playback engine, in the "libvlc" folder.
+  License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
+  Source and license: https://code.videolan.org/videolan/libvlc-nuget
+                      https://www.videolan.org/legal.html
+
+LibVLCSharp and LibVLCSharp.WPF 3.10.2
+  .NET bindings for LibVLC (LibVLCSharp.dll, LibVLCSharp.WPF.dll).
+  License: GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
+  Source: https://code.videolan.org/videolan/LibVLCSharp
+
+  Under the LGPL you may replace these libraries with your own modified versions; RTSP Recorder loads them
+  from its installation folder. The full license text is at https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+YOLOX-S object detection model (Models\yolox_s.onnx)
+  Finds people, vehicles and animals for the detection timeline. Copyright (c) 2021-2022 Megvii Inc.
+  License: Apache License 2.0 (Licenses\YOLOX - Apache-2.0.txt)
+  Source: https://github.com/Megvii-BaseDetection/YOLOX (release 0.1.1rc0). Trained on COCO (https://cocodataset.org).
+
+ONNX Runtime 1.24.4 (onnxruntime.dll, Microsoft.ML.OnnxRuntime.dll)
+  Runs the detection model. License: MIT (Licenses\ONNX Runtime - MIT.txt). https://github.com/microsoft/onnxruntime
+
+DirectML 1.15.4 (DirectML.dll)
+  Lets ONNX Runtime use the graphics card. Microsoft Software License Terms
+  (Licenses\DirectML - Microsoft Software License.txt). https://github.com/microsoft/DirectML
+
+.NET runtime, WPF and Windows Forms
+  Included so the app runs without installing .NET separately.
+  License: MIT. https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
+
+FFmpeg
+  Used for recording, but NOT included with RTSP Recorder. Setup can install it for you with winget
+  (package Gyan.FFmpeg); it is then installed and licensed separately (GPL). https://ffmpeg.org/legal.html

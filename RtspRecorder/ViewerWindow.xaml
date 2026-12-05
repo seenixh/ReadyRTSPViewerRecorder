@@ -1,0 +1,353 @@
+<Window x:Class="RtspRecorder.ViewerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        xmlns:local="clr-namespace:RtspRecorder"
+        Title="Viewer — Ready RTSP Viewer/Recorder"
+        Icon="Assets/app.ico"
+        Width="1280" Height="800" MinWidth="980" MinHeight="520"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <SolidColorBrush x:Key="RecRedBrush" Color="#E81123" />
+        <SolidColorBrush x:Key="LiveBrush" Color="#E81123" />
+        <SolidColorBrush x:Key="ReplayBrush" Color="#0F6CBD" />
+        <SolidColorBrush x:Key="PlaybackBrush" Color="#8764B8" />
+        <SolidColorBrush x:Key="IdleBadgeBrush" Color="#5A5A5A" />
+
+        <Style x:Key="Icon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- Buttons never take keyboard focus, so Space and the arrow keys always reach the player. -->
+        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinWidth" Value="40" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+        </Style>
+
+        <Style x:Key="BarToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinWidth" Value="40" />
+            <Setter Property="Padding" Value="10,0" />
+        </Style>
+
+        <Style x:Key="PanelButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ============ Video ============
+             Anything drawn over the video has to live in the VideoView's overlay (a transparent window that
+             LibVLC keeps on top of the picture). The overlay's almost-invisible background catches double-clicks
+             and mouse movement; in full screen the control panel and the recordings list are moved onto it so
+             they float over the video. -->
+        <Border Background="Black">
+            <vlc:VideoView x:Name="VideoView">
+                <Grid x:Name="OverlayRoot" Background="#01000000" Loaded="OverlayRoot_Loaded"
+                      MouseMove="Overlay_MouseMove" MouseLeftButtonDown="Overlay_MouseLeftButtonDown">
+                    <!-- Frame by frame going back: the exact frame, decoded by FFmpeg, shown over the video -->
+                    <Image x:Name="FrameStill" Stretch="Uniform" Visibility="Collapsed" IsHitTestVisible="False" />
+                    <local:VideoOverlayLayer x:Name="LiveOverlay" CoverLetterbox="True" ShowText="False" />
+                    <StackPanel x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
+                                IsHitTestVisible="False">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE714;" FontSize="52"
+                                   Foreground="#5A5A5A" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="PlaceholderText" Margin="0,16,0,0" FontSize="16" Foreground="#A8A8A8"
+                                   TextAlignment="Center" TextWrapping="Wrap" MaxWidth="520" Text="Connecting…" />
+                    </StackPanel>
+                    <Border x:Name="OverlayFilesHost" HorizontalAlignment="Right" Width="360" Visibility="Collapsed" />
+                    <Border x:Name="OverlayPanelHost" VerticalAlignment="Bottom" Visibility="Collapsed" />
+                </Grid>
+            </vlc:VideoView>
+        </Border>
+
+        <!-- ============ Recordings list (beside the video; over it in full screen) ============ -->
+        <Border x:Name="WindowedFilesHost" Grid.Column="1" Width="360" Visibility="Collapsed" BorderThickness="1,0,0,0"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <Grid x:Name="FilesPanel" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Margin="16,12,10,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Recordings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Style="{StaticResource PanelButton}" Click="RefreshFiles_Click" ToolTip="Refresh the list">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE72C;" />
+                        </Button>
+                        <Button Style="{StaticResource PanelButton}" Click="OpenFolder_Click" ToolTip="Open the folder in File Explorer">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE838;" />
+                        </Button>
+                        <Button Style="{StaticResource PanelButton}" Click="CloseFiles_Click" ToolTip="Close the list">
+                            <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE711;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <TextBlock x:Name="FilesFolderText" Grid.Row="1" Margin="16,0,16,8" FontSize="12" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                <ListBox x:Name="FilesListBox" Grid.Row="2" Margin="6,0,6,0" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
+                         MouseDoubleClick="FilesListBox_MouseDoubleClick" KeyDown="FilesListBox_KeyDown">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:RecordingFile}">
+                            <Grid Margin="0,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
+                                         Fill="{StaticResource RecRedBrush}"
+                                         Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}" />
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Details}" FontSize="12"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                    <ListBox.ContextMenu>
+                        <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
+                            <MenuItem Header="Play here" FontWeight="SemiBold" Click="PlayFileHere_Click" />
+                            <MenuItem Header="Open in the default player" Click="OpenFileExternally_Click" />
+                            <MenuItem Header="Show in folder" Click="ShowFileInFolder_Click" />
+                            <MenuItem Header="Find people and vehicles" Click="ScanFileFromList_Click" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                </ListBox>
+                <TextBlock x:Name="NoFilesText" Grid.Row="2" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextWrapping="Wrap" TextAlignment="Center" FontSize="12" Visibility="Collapsed"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="No recordings in this folder yet." />
+                <TextBlock Grid.Row="3" Margin="16,6,16,12" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="Double-click a recording to play it here. Right-click for more." />
+            </Grid>
+        </Border>
+
+        <!-- ============ Control panel (below the video; on top of it in full screen) ============ -->
+        <Border x:Name="WindowedPanelHost" Grid.Row="1" Grid.ColumnSpan="2">
+            <StackPanel x:Name="ControlPanel" Background="Transparent" SizeChanged="ControlPanel_SizeChanged"
+                        TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+
+                <!-- Timeline -->
+                <Grid Margin="18,12,18,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Mode badge, what you're watching and how much time the timeline covers; transient messages
+                         and the next-file countdown -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="ModeBadge" CornerRadius="4" Padding="8,2" Background="{StaticResource IdleBadgeBrush}"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="ModeDot" Width="7" Height="7" Fill="White" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ModeText" Text="LIVE" Foreground="White" FontWeight="SemiBold" FontSize="12" />
+                            </StackPanel>
+                        </Border>
+                        <local:TextThenPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="PositionText" VerticalAlignment="Center" FontSize="14"
+                                       FontWeight="SemiBold" Text="" TextTrimming="CharacterEllipsis" />
+                            <Button x:Name="RangeButton" Style="{StaticResource PanelButton}" Margin="10,0,0,0" Height="28" Padding="8,0"
+                                    VerticalAlignment="Center" Click="RangeButton_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="&#xE81C;" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="RangeText" FontSize="12" Text="This recording" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70D;" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </Button>
+                        </local:TextThenPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0,0,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="" />
+                            <StackPanel x:Name="DetectionNav" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <Button x:Name="PrevEventButton" Style="{StaticResource PanelButton}" Margin="0" Height="28" MinWidth="28"
+                                        Click="PrevEvent_Click" ToolTip="Previous person or vehicle (Ctrl+←)">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="&#xE76B;" />
+                                </Button>
+                                <TextBlock x:Name="DetectionSummaryText" Margin="8,0" VerticalAlignment="Center" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Button x:Name="NextEventButton" Style="{StaticResource PanelButton}" Margin="0" Height="28" MinWidth="28"
+                                        Click="NextEvent_Click" ToolTip="Next person or vehicle (Ctrl+→)">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="&#xE76C;" />
+                                </Button>
+                                <Button x:Name="CheckFileButton" Style="{StaticResource PanelButton}" Margin="8,0,0,0" Height="28"
+                                        Padding="10,0" Click="CheckFile_Click" Visibility="Collapsed"
+                                        ToolTip="Look for people and vehicles in this recording" Content="Find people and vehicles" />
+                            </StackPanel>
+                            <Border x:Name="NextFileBadge" CornerRadius="4" Padding="8,2" Margin="12,0,0,0" BorderThickness="1"
+                                    VerticalAlignment="Center" Visibility="Collapsed"
+                                    ToolTip="Time until the recording starts a new file. Turns yellow at 80 % of the file length and red at 90 %.">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="NextFileIcon" Style="{StaticResource Icon}" FontSize="12" Text="&#xE916;" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="NextFileText" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="70" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="70" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <!-- Where people / vehicles were seen moving (lined up with the slider's track in code) -->
+                        <local:TimelineMarks x:Name="Marks" Grid.Column="1" Margin="8,0,8,1" />
+                        <TextBlock x:Name="StartTimeText" Grid.Row="1" VerticalAlignment="Center" FontSize="12"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Slider x:Name="TimelineSlider" Grid.Row="1" Grid.Column="1" Margin="8,0" VerticalAlignment="Center"
+                                Minimum="0" Maximum="1" Value="1" IsMoveToPointEnabled="True" Focusable="False"
+                                ValueChanged="TimelineSlider_ValueChanged"
+                                ToolTip="Drag or click to rewind through the current recording." />
+                        <TextBlock x:Name="TimelineHint" Grid.Row="1" Grid.Column="1" Margin="8,0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" IsHitTestVisible="False"
+                                   Text="Start recording to be able to rewind and replay." />
+                        <TextBlock x:Name="EndTimeText" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </Grid>
+                </Grid>
+
+                <!-- Controls -->
+                <Grid x:Name="ControlsRow" Margin="18,10,18,16" SizeChanged="ControlsRow_SizeChanged">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Stream + recording -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                        <Button x:Name="ConnectButton" Style="{StaticResource BarButton}" Click="ConnectButton_Click"
+                                ToolTip="Connect to or disconnect from the stream">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ConnectIcon" Style="{StaticResource Icon}" Text="&#xE768;" Margin="0,0,8,0" />
+                                <TextBlock x:Name="ConnectText" Text="Connect" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RecordButton" Style="{StaticResource BarButton}" Click="RecordButton_Click"
+                                ToolTip="Start or stop recording (Ctrl+R)">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="RecordDot" Width="12" Height="12" Fill="{StaticResource RecRedBrush}"
+                                         Margin="0,0,8,0" VerticalAlignment="Center" />
+                                <Rectangle x:Name="StopSquare" Width="11" Height="11" Fill="{StaticResource RecRedBrush}" RadiusX="2" RadiusY="2"
+                                           Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                                <TextBlock x:Name="RecordText" Text="Record" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Transport -->
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0">
+                        <Button x:Name="BackButton" Style="{StaticResource BarButton}" Click="BackButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xEB9E;" Margin="0,0,6,0" />
+                                <TextBlock x:Name="BackAmountText" Text="10 s" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="PrevFrameButton" Style="{StaticResource BarButton}" Click="PrevFrameButton_Click"
+                                ToolTip="Previous frame (,)">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE892;" />
+                        </Button>
+                        <Button x:Name="PlayPauseButton" Style="{StaticResource BarButton}" MinWidth="52" Click="PlayPauseButton_Click"
+                                ToolTip="Pause or play (Space)">
+                            <TextBlock x:Name="PlayPauseIcon" Style="{StaticResource Icon}" FontSize="18" Text="&#xE769;" />
+                        </Button>
+                        <Button x:Name="NextFrameButton" Style="{StaticResource BarButton}" Click="NextFrameButton_Click"
+                                ToolTip="Next frame (.)">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE893;" />
+                        </Button>
+                        <Button x:Name="ForwardButton" Style="{StaticResource BarButton}" Click="ForwardButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ForwardAmountText" Text="10 s" VerticalAlignment="Center" />
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xEB9D;" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="LiveButton" Style="{StaticResource BarButton}" Margin="0" Click="LiveButton_Click"
+                                ToolTip="Jump back to the live stream (L or End)">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="{StaticResource LiveBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Live" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Recordings list, snapshot, sound, full screen -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <ToggleButton x:Name="FilesToggle" Style="{StaticResource BarToggle}" Margin="0,0,6,0" Checked="FilesToggle_Changed" Unchecked="FilesToggle_Changed"
+                                      ToolTip="Show the recordings in the recordings folder">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="FilesIcon" Style="{StaticResource Icon}" Text="&#xE8FD;" Margin="0,0,8,0" />
+                                <TextBlock x:Name="FilesLabel" Text="Files" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Button x:Name="SnapshotButton" Style="{StaticResource BarButton}" Click="SnapshotButton_Click"
+                                ToolTip="Save the picture on screen to the recordings folder (S)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="SnapshotIcon" Style="{StaticResource Icon}" Text="&#xE722;" Margin="0,0,8,0" />
+                                <TextBlock x:Name="SnapshotLabel" Text="Snapshot" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <ToggleButton x:Name="MuteToggle" Style="{StaticResource BarToggle}" Click="MuteToggle_Click"
+                                      ToolTip="Mute (M)">
+                            <TextBlock x:Name="MuteIcon" Style="{StaticResource Icon}" Text="&#xE767;" />
+                        </ToggleButton>
+                        <Slider x:Name="VolumeSlider" Width="125" Margin="8,0,4,0" VerticalAlignment="Center"
+                                Minimum="0" Maximum="125" Value="80" SmallChange="5" LargeChange="10" Focusable="False"
+                                ValueChanged="VolumeSlider_ValueChanged"
+                                ToolTip="Volume, up to 125 % like VLC; above 100 % boosts quiet audio (↑ / ↓)" />
+                        <TextBlock x:Name="VolumeText" Width="42" VerticalAlignment="Center" FontSize="12" Text="80%"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <Button x:Name="FullscreenButton" Style="{StaticResource BarButton}" Click="FullscreenButton_Click"
+                                ToolTip="Full screen (double-click the picture, F11 or F; Esc to leave)">
+                            <TextBlock x:Name="FullscreenIcon" Style="{StaticResource Icon}" Text="&#xE740;" />
+                        </Button>
+                        <Button x:Name="CloseButton" Style="{StaticResource BarButton}" Margin="0" Click="CloseButton_Click"
+                                ToolTip="Close the viewer">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8BB;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

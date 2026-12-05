@@ -1,0 +1,168 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace RtspRecorder.Services;
+
+/// <summary>User settings, saved as JSON in %AppData%\RtspRecorder. The URL and password are encrypted for the current Windows user.</summary>
+public sealed class AppSettings
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    /// <summary>
+    /// %AppData%\RtspRecorder, unless the RTSPRECORDER_SETTINGS_DIR environment variable points elsewhere
+    /// (handy for running separately configured copies, e.g. one per camera).
+    /// </summary>
+    public static string SettingsFolder { get; } =
+        Environment.GetEnvironmentVariable("RTSPRECORDER_SETTINGS_DIR") is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RtspRecorder");
+
+    private static string SettingsFile => Path.Combine(SettingsFolder, "settings.json");
+
+    // --- Connection ---
+    public string? ProtectedUrl { get; set; }
+    public string Username { get; set; } = "";
+    public string? ProtectedPassword { get; set; }
+    public RtspTransport Transport { get; set; } = RtspTransport.Auto;
+
+    /// <summary>Only read, to migrate settings saved by version 1.0 (TCP/UDP toggle, before Auto existed).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? UseTcp { get; set; }
+
+    // --- Recording ---
+    public string OutputFolder { get; set; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "RTSP Recordings");
+    public string FilePrefix { get; set; } = "camera";
+    public ContainerFormat Format { get; set; } = ContainerFormat.Mp4;
+    public bool SplitEnabled { get; set; } = true;
+    public double SegmentValue { get; set; } = 15;
+    public SegmentUnit SegmentUnit { get; set; } = SegmentUnit.Minutes;
+    public bool AlignToClock { get; set; }
+    public bool RecordAudio { get; set; } = true;
+    public bool AutoStartOnLaunch { get; set; }
+
+    // --- Advanced ---
+    public string? FfmpegPath { get; set; }
+    public int NetworkCachingMs { get; set; } = 500;
+    public bool PreviewMuted { get; set; } = true;
+
+    // --- App ---
+    public bool CloseToTray { get; set; }
+
+    /// <summary>System-wide shortcut that opens the viewer, e.g. "Ctrl+Shift+V". Empty = none.</summary>
+    public string ViewerHotkey { get; set; } = Shortcut.DefaultViewer;
+
+    /// <summary>System-wide shortcut that opens the viewer in full screen, e.g. "Ctrl+Shift+F". Empty = none.</summary>
+    public string FullscreenViewerHotkey { get; set; } = Shortcut.DefaultFullscreenViewer;
+
+    // --- Deleting old recordings ---
+    public bool PruneEnabled { get; set; }
+    public int PruneDays { get; set; } = 30;
+
+    // --- Viewer window ---
+    /// <summary>0–125 %, like VLC (above 100 % amplifies).</summary>
+    public int ViewerVolume { get; set; } = 80;
+    public bool ViewerMuted { get; set; }
+    /// <summary>How far the back / forward buttons (and ← / →) jump, in seconds.</summary>
+    public double ViewerBackSeconds { get; set; } = 10;
+    public double ViewerForwardSeconds { get; set; } = 10;
+    public bool ViewerFilesOpen { get; set; }
+    /// <summary>A click on the viewer's picture pauses and plays (a double-click still switches full screen).</summary>
+    public bool ViewerClickToPause { get; set; } = true;
+
+    // --- Date/time and text drawn on the video ---
+    public OverlaySettings Overlay { get; set; } = new();
+
+    // --- Finding people and vehicles ---
+    public DetectionSettings Detection { get; set; } = new();
+
+    [JsonIgnore]
+    public string Url
+    {
+        get => Unprotect(ProtectedUrl) ?? "";
+        set => ProtectedUrl = Protect(value);
+    }
+
+    [JsonIgnore]
+    public string Password
+    {
+        get => Unprotect(ProtectedPassword) ?? "";
+        set => ProtectedPassword = string.IsNullOrEmpty(value) ? null : Protect(value);
+    }
+
+    public static AppSettings Load()
+    {
+        try
+        {
+            if (File.Exists(SettingsFile))
+            {
+                var json = File.ReadAllText(SettingsFile);
+                var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+
+                // 1.0 always saved UseTcp=true by default, so only an explicit UDP choice is carried over;
+                // everything else moves to Auto, which handles servers that reject TCP.
+                if (settings.UseTcp == false && !json.Contains("\"Transport\"", StringComparison.Ordinal))
+                    settings.Transport = RtspTransport.Udp;
+                settings.UseTcp = null;
+                settings.Overlay ??= new OverlaySettings();
+                settings.Detection ??= new DetectionSettings();
+                settings.Detection.Sensitivity = Math.Clamp(settings.Detection.Sensitivity, 0, 2);
+                settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
+                settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);
+                settings.ViewerVolume = Math.Clamp(settings.ViewerVolume, 0, 125);
+                return settings;
+            }
+        }
+        catch
+        {
+            // Corrupt or unreadable settings: fall back to defaults.
+        }
+        return new AppSettings();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(SettingsFolder);
+            var tmp = SettingsFile + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions));
+            File.Move(tmp, SettingsFile, overwrite: true);
+        }
+        catch
+        {
+            // Not being able to save settings should never interrupt a recording.
+        }
+    }
+
+    /// <summary>Seek steps run from 1 second to 24 hours.</summary>
+    public static double ClampStep(double seconds) =>
+        double.IsFinite(seconds) ? Math.Clamp(Math.Round(seconds), 1, 86_400) : 10;
+
+    private static string? Protect(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return null;
+        var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser);
+        return Convert.ToBase64String(bytes);
+    }
+
+    private static string? Unprotect(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return null;
+        try
+        {
+            var bytes = ProtectedData.Unprotect(Convert.FromBase64String(value), null, DataProtectionScope.CurrentUser);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

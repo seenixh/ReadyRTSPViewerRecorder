@@ -1,0 +1,659 @@
+<Window x:Class="RtspRecorder.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+        xmlns:local="clr-namespace:RtspRecorder"
+        Title="Ready RTSP Viewer/Recorder"
+        Icon="Assets/app.ico"
+        Width="1320" Height="800" MinWidth="960" MinHeight="600"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+        <SolidColorBrush x:Key="RecordIdleBrush" Color="#C42B1C" />
+        <SolidColorBrush x:Key="RecordActiveBrush" Color="#4A4A4A" />
+        <SolidColorBrush x:Key="RecRedBrush" Color="#E81123" />
+
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,14,0,6" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <Style x:Key="TopLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="2,0,0,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <Style x:Key="StatLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,3,12,3" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+
+        <Style x:Key="StatValue" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,3,0,3" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Text" Value="—" />
+        </Style>
+
+        <Style x:Key="Icon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+
+        <Style x:Key="RecordButtonStyle" TargetType="Button">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="{StaticResource RecordIdleBrush}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.88" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ============ Connection bar ============ -->
+        <Grid x:Name="ConnectionBar" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="160" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="160" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0">
+                <TextBlock Style="{StaticResource TopLabel}" Text="Stream URL" />
+                <TextBox x:Name="UrlBox" KeyDown="UrlBox_KeyDown" LostFocus="UrlBox_LostFocus"
+                         ToolTip="e.g. rtsp://192.168.1.20:554/stream1  —  credentials can go in the URL or in the fields to the right" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2">
+                <TextBlock Style="{StaticResource TopLabel}" Text="Username (optional)" />
+                <TextBox x:Name="UserBox" KeyDown="UrlBox_KeyDown" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="4">
+                <TextBlock Style="{StaticResource TopLabel}" Text="Password" />
+                <PasswordBox x:Name="PasswordInput" KeyDown="UrlBox_KeyDown" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="6">
+                <TextBlock Style="{StaticResource TopLabel}" Text="Transport" />
+                <ComboBox x:Name="TransportCombo" SelectedIndex="0">
+                    <ComboBox.ToolTip>
+                        <TextBlock MaxWidth="340" TextWrapping="Wrap"
+                                   Text="Auto works with most cameras and servers: recording uses TCP and switches to UDP if the server doesn't accept TCP. Choose TCP or UDP to force one." />
+                    </ComboBox.ToolTip>
+                    <ComboBoxItem Content="Auto" />
+                    <ComboBoxItem Content="TCP" />
+                    <ComboBoxItem Content="UDP" />
+                </ComboBox>
+            </StackPanel>
+
+            <Button x:Name="ConnectButton" Grid.Column="8" VerticalAlignment="Bottom" MinWidth="130" Height="34"
+                    Style="{DynamicResource AccentButtonStyle}" Click="ConnectButton_Click">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ConnectIcon" Style="{StaticResource Icon}" Text="&#xE768;" />
+                    <TextBlock x:Name="ConnectText" Text="Connect" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- ============ Main area ============ -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="370" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Video + preview toolbar -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border Background="Black">
+                    <Grid>
+                        <StackPanel x:Name="Placeholder" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE714;" FontSize="44"
+                                       Foreground="#5A5A5A" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="PlaceholderText" Margin="0,14,0,0" FontSize="15" Foreground="#A8A8A8"
+                                       TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460"
+                                       Text="Enter your camera's RTSP address above and click Connect to preview it." />
+                        </StackPanel>
+                        <vlc:VideoView x:Name="VideoView" Visibility="Hidden">
+                            <!-- Shows the date/time and text where recordings will have them; drag them to move them. -->
+                            <local:VideoOverlayLayer x:Name="PreviewOverlay" CoverLetterbox="True" AllowDrag="True" />
+                        </vlc:VideoView>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="0,10,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border x:Name="RecBadge" Background="{StaticResource RecRedBrush}" CornerRadius="4"
+                                Padding="8,3" Margin="0,0,12,0" Visibility="Collapsed" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="White" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="RecBadgeText" Text="REC" Foreground="White" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="PreviewStatusText" VerticalAlignment="Center" Text="Not connected"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="ViewerButton" Margin="0,0,8,0" Click="ViewerButton_Click"
+                                ToolTip="Open the viewer: big live view, rewind through the recording (Ctrl+Shift+V)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" />
+                                <TextBlock Text="Viewer" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="SnapshotButton" Margin="0,0,8,0" IsEnabled="False" Click="SnapshotButton_Click"
+                                ToolTip="Save a still image of the preview to the recordings folder">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE722;" />
+                                <TextBlock Text="Snapshot" />
+                            </StackPanel>
+                        </Button>
+                        <ToggleButton x:Name="MuteToggle" Click="MuteToggle_Click" ToolTip="Mute or unmute the preview (doesn't affect recordings)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="MuteIcon" Style="{StaticResource Icon}" Text="&#xE74F;" />
+                                <TextBlock x:Name="MuteText" Text="Muted" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- Side panel -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Record card -->
+                <Border Padding="16" CornerRadius="8" BorderThickness="1"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <StackPanel>
+                        <Button x:Name="RecordButton" Style="{StaticResource RecordButtonStyle}" Click="RecordButton_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="RecordDot" Width="14" Height="14" Fill="White" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                <Rectangle x:Name="StopSquare" Width="13" Height="13" Fill="White" RadiusX="2" RadiusY="2"
+                                           Margin="0,0,10,0" VerticalAlignment="Center" Visibility="Collapsed" />
+                                <TextBlock x:Name="RecordButtonText" Text="Start recording" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <Grid Margin="0,14,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition /><RowDefinition />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Style="{StaticResource StatLabel}" Text="Status" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="StateValue" Style="{StaticResource StatValue}" Text="Not recording" FontWeight="SemiBold" />
+
+                            <TextBlock Grid.Row="1" Style="{StaticResource StatLabel}" Text="Current file" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="CurrentFileValue" Style="{StaticResource StatValue}" />
+
+                            <TextBlock Grid.Row="2" Style="{StaticResource StatLabel}" Text="This file" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="ThisFileValue" Style="{StaticResource StatValue}" />
+
+                            <TextBlock Grid.Row="3" Style="{StaticResource StatLabel}" Text="Next file in" />
+                            <!-- Turns yellow at 80 % of the file length and red at 90 %. -->
+                            <Border Grid.Row="3" Grid.Column="1" x:Name="NextSplitBadge" HorizontalAlignment="Left"
+                                    CornerRadius="4" Padding="6,0" Margin="-6,1,0,1" BorderThickness="1" BorderBrush="Transparent">
+                                <TextBlock x:Name="NextSplitValue" Style="{StaticResource StatValue}" Margin="0,2" />
+                            </Border>
+
+                            <TextBlock Grid.Row="4" Style="{StaticResource StatLabel}" Text="This session" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="SessionValue" Style="{StaticResource StatValue}" />
+
+                            <TextBlock Grid.Row="5" Style="{StaticResource StatLabel}" Text="Bitrate" />
+                            <TextBlock Grid.Row="5" Grid.Column="1" x:Name="BitrateValue" Style="{StaticResource StatValue}" />
+
+                            <TextBlock Grid.Row="6" Style="{StaticResource StatLabel}" Text="Free space" />
+                            <TextBlock Grid.Row="6" Grid.Column="1" x:Name="FreeSpaceValue" Style="{StaticResource StatValue}" />
+                        </Grid>
+
+                        <TextBlock x:Name="RecorderErrorText" Style="{StaticResource Hint}" Visibility="Collapsed"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <TabControl x:Name="Tabs" Grid.Row="1" Margin="0,14,0,0">
+                    <!-- Recording options -->
+                    <TabItem Header="Recording">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,0,8,8">
+                            <StackPanel>
+                            <StackPanel x:Name="RecordingOptionsPanel">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Save recordings to" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="OutputFolderBox" LostFocus="OutputFolderBox_LostFocus" />
+                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Browse…" Click="BrowseFolder_Click" />
+                                </Grid>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="File name prefix" />
+                                <TextBox x:Name="PrefixBox" TextChanged="OptionText_Changed" />
+                                <TextBlock x:Name="FileNamePreview" Style="{StaticResource Hint}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Format" />
+                                <ComboBox x:Name="FormatCombo" HorizontalAlignment="Stretch" SelectionChanged="FormatCombo_SelectionChanged">
+                                    <ComboBoxItem Content="MP4 — plays everywhere, crash-safe" />
+                                    <ComboBoxItem Content="MKV — Matroska" />
+                                    <ComboBoxItem Content="TS — MPEG transport stream" />
+                                </ComboBox>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="File length" />
+                                <CheckBox x:Name="SplitCheck" Checked="SplitCheck_Changed" Unchecked="SplitCheck_Changed">
+                                    <TextBlock Text="Start a new file every" />
+                                </CheckBox>
+                                <Grid x:Name="SegmentPanel" Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="90" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SegmentLengthBox" TextChanged="OptionText_Changed" HorizontalContentAlignment="Right" />
+                                    <ComboBox x:Name="SegmentUnitCombo" Grid.Column="1" Margin="6,0,0,0" HorizontalAlignment="Stretch"
+                                              SelectionChanged="SegmentUnitCombo_SelectionChanged">
+                                        <ComboBoxItem Content="seconds" />
+                                        <ComboBoxItem Content="minutes" />
+                                        <ComboBoxItem Content="hours" />
+                                    </ComboBox>
+                                </Grid>
+                                <TextBlock x:Name="SegmentHint" Style="{StaticResource Hint}" />
+                                <CheckBox x:Name="AlignCheck" Margin="0,10,0,0" Checked="AlignCheck_Changed" Unchecked="AlignCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Line up new files with the clock (for 15 minutes: :00, :15, :30, :45)" />
+                                </CheckBox>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Options" />
+                                <CheckBox x:Name="AudioCheck">
+                                    <TextBlock TextWrapping="Wrap" Text="Record audio (if the camera has it)" />
+                                </CheckBox>
+                                <CheckBox x:Name="AutoStartCheck" Margin="0,8,0,0">
+                                    <TextBlock TextWrapping="Wrap" Text="Connect and start recording when the app opens" />
+                                </CheckBox>
+                            </StackPanel>
+
+                            <!-- Stays usable while recording -->
+                            <StackPanel x:Name="CleanupPanel">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Delete old recordings" />
+                                <CheckBox x:Name="PruneCheck" Checked="PruneCheck_Changed" Unchecked="PruneCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Automatically delete recordings older than" />
+                                </CheckBox>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBox x:Name="PruneDaysBox" Width="90" HorizontalContentAlignment="Right"
+                                             LostFocus="PruneDaysBox_LostFocus" KeyDown="PruneDaysBox_KeyDown" />
+                                    <TextBlock Text="days" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </StackPanel>
+                                <TextBlock x:Name="PruneHint" Style="{StaticResource Hint}" />
+                            </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+
+                    <!-- Date/time and text drawn on the video (DataContext = the overlay settings) -->
+                    <TabItem x:Name="OverlayTab" Header="Overlay">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,0,8,8">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Date and time" />
+                                <CheckBox IsChecked="{Binding Timestamp.Enabled}">
+                                    <TextBlock TextWrapping="Wrap" Text="Show the date and time on the video" />
+                                </CheckBox>
+                                <StackPanel IsEnabled="{Binding Timestamp.Enabled}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="10" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Format" />
+                                            <ComboBox x:Name="TimestampFormatCombo" HorizontalAlignment="Stretch"
+                                                      SelectedIndex="{Binding Timestamp.FormatIndex}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Lines" />
+                                            <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.LinesIndex}"
+                                                      IsEnabled="{Binding Timestamp.HasDate}"
+                                                      ToolTip="Two lines puts the date above the time">
+                                                <ComboBoxItem Content="One line" />
+                                                <ComboBoxItem Content="Two lines" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+                                    <local:OverlayStyleEditor DataContext="{Binding Timestamp}" />
+                                </StackPanel>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,22,0,6" Text="Text" />
+                                <CheckBox IsChecked="{Binding Text.Enabled}">
+                                    <TextBlock TextWrapping="Wrap" Text="Show your own text on the video" />
+                                </CheckBox>
+                                <StackPanel IsEnabled="{Binding Text.Enabled}">
+                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Lines" />
+                                    <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding Text.LineCountIndex}">
+                                        <ComboBoxItem Content="One line" />
+                                        <ComboBoxItem Content="Two lines" />
+                                        <ComboBoxItem Content="Three lines" />
+                                    </ComboBox>
+                                    <TextBox Margin="0,8,0,0" Text="{Binding Text.Line1, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Line 1" />
+                                    <TextBox Margin="0,6,0,0" Text="{Binding Text.Line2, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Line 2"
+                                             Visibility="{Binding Text.ShowLine2, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBox Margin="0,6,0,0" Text="{Binding Text.Line3, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="Line 3"
+                                             Visibility="{Binding Text.ShowLine3, Converter={StaticResource BoolToVisibility}}" />
+                                    <local:OverlayStyleEditor DataContext="{Binding Text}" />
+                                </StackPanel>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,22,0,6" Text="Where it appears" />
+                                <CheckBox IsChecked="{Binding BurnIntoRecordings}">
+                                    <TextBlock TextWrapping="Wrap" Text="Add it to recordings" />
+                                </CheckBox>
+                                <CheckBox Margin="0,8,0,0" IsChecked="{Binding ShowOnLive}">
+                                    <TextBlock TextWrapping="Wrap" Text="Show it on the live picture (preview and viewer)" />
+                                </CheckBox>
+                                <TextBlock x:Name="OverlayHint" Style="{StaticResource Hint}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Encoder for recordings with an overlay" />
+                                <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding EncoderIndex}">
+                                    <ComboBoxItem Content="Automatic (graphics card if possible)" />
+                                    <ComboBoxItem Content="Software (x264, uses more CPU)" />
+                                </ComboBox>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Automatic uses the graphics card's video encoder (NVIDIA, Intel or AMD) when it works, and the CPU otherwise." />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+
+                    <!-- Finding people and vehicles -->
+                    <TabItem x:Name="DetectionTab" Header="Detection">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,0,8,8">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="People and vehicles" />
+                                <CheckBox x:Name="DetectEnabledCheck" Checked="DetectionSetting_Changed" Unchecked="DetectionSetting_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Look for people and vehicles while recording" />
+                                </CheckBox>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Where something moves, a mark appears on the viewer's timeline. Click it to watch. Plants blowing in the wind and parked cars aren't marked. The video is analysed on this PC; it isn't uploaded anywhere." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Mark" />
+                                <WrapPanel>
+                                    <CheckBox x:Name="DetectPeopleCheck" Margin="0,0,16,0" Checked="DetectionSetting_Changed" Unchecked="DetectionSetting_Changed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="12" Height="6" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                    Background="{x:Static local:TimelineMarks.PersonBrush}" />
+                                            <TextBlock Text="People" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                    <CheckBox x:Name="DetectVehiclesCheck" Margin="0,0,16,0" Checked="DetectionSetting_Changed" Unchecked="DetectionSetting_Changed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="12" Height="6" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                    Background="{x:Static local:TimelineMarks.VehicleBrush}" />
+                                            <TextBlock Text="Vehicles" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                    <CheckBox x:Name="DetectAnimalsCheck" Checked="DetectionSetting_Changed" Unchecked="DetectionSetting_Changed">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Width="12" Height="6" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center"
+                                                    Background="{x:Static local:TimelineMarks.AnimalBrush}" />
+                                            <TextBlock Text="Animals" />
+                                        </StackPanel>
+                                    </CheckBox>
+                                </WrapPanel>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Sensitivity" />
+                                <ComboBox x:Name="DetectSensitivityCombo" HorizontalAlignment="Stretch" SelectionChanged="DetectionCombo_Changed">
+                                    <ComboBoxItem Content="Fewer marks: only clear sightings" />
+                                    <ComboBoxItem Content="Normal" />
+                                    <ComboBoxItem Content="More marks: also unclear and distant ones" />
+                                </ComboBox>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Run on" />
+                                <ComboBox x:Name="DetectDeviceCombo" HorizontalAlignment="Stretch" SelectionChanged="DetectionCombo_Changed">
+                                    <ComboBoxItem Content="Graphics card if possible (recommended)" />
+                                    <ComboBoxItem Content="CPU only" />
+                                </ComboBox>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="On the graphics card it looks at each picture in two halves, which finds smaller, more distant people. On the CPU it looks at whole pictures, fewer per second." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Look closer at" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="CloseUpText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <Button x:Name="ChooseCloseUpButton" Grid.Column="1" Margin="8,0,0,0" Content="Choose area…"
+                                            Click="ChooseCloseUp_Click" ToolTip="Drag a box over the part of the picture to look at in full detail" />
+                                    <Button x:Name="RemoveCloseUpButton" Grid.Column="2" Margin="6,0,0,0" Content="Remove"
+                                            Click="RemoveCloseUp_Click" ToolTip="Look at the whole picture the usual way only" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Choose the part of the picture where people and vehicles look small, such as the far side of a parking lot. It's then also looked at in full detail, so distant people and cars aren't missed. This adds about half as much again to the graphics card's work for detection. It applies from the next recording file, and to recordings checked from now on." />
+                                <TextBlock x:Name="DetectStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Older recordings" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="ScanOlderButton" Click="ScanOlder_Click"
+                                            ToolTip="Check the recordings in the recordings folder that haven't been checked yet (or were checked by an older version), newest first">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" />
+                                            <TextBlock Text="Check older recordings" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="StopScanButton" Margin="8,0,0,0" Content="Stop" Click="StopScan_Click" IsEnabled="False" />
+                                </StackPanel>
+                                <TextBlock x:Name="ScanStatusText" Style="{StaticResource Hint}" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="You can also right-click a recording in the Files tab (or the viewer's list) to check just that one. What's found is saved in a Detections folder inside the recordings folder, and deleted along with its recording." />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+
+                    <!-- Files -->
+                    <TabItem Header="Files">
+                        <Grid Margin="0,10,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <ListBox x:Name="FilesList" MouseDoubleClick="FilesList_MouseDoubleClick"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.IsVirtualizing="True">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:RecordingFile}">
+                                        <Grid Margin="0,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"
+                                                     Fill="{StaticResource RecRedBrush}"
+                                                     Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}" />
+                                            <StackPanel Grid.Column="1">
+                                                <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Details}" FontSize="12"
+                                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                                <ListBox.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Play" Click="PlayFile_Click" />
+                                        <MenuItem Header="Show in folder" Click="ShowFileInFolder_Click" />
+                                        <MenuItem Header="Find people and vehicles" Click="ScanFile_Click" />
+                                    </ContextMenu>
+                                </ListBox.ContextMenu>
+                            </ListBox>
+                            <TextBlock x:Name="NoFilesText" Style="{StaticResource Hint}" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Text="No recordings in this folder yet." />
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Click="OpenFolder_Click" Margin="0,0,8,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE838;" />
+                                        <TextBlock Text="Open folder" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Click="RefreshFiles_Click">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" />
+                                        <TextBlock Text="Refresh" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- Log -->
+                    <TabItem Header="Log">
+                        <Grid Margin="0,10,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11"
+                                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                                     VerticalContentAlignment="Top" />
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button Content="Clear" Click="ClearLog_Click" Margin="0,0,8,0" />
+                                <Button Content="Open log folder" Click="OpenLogFolder_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- Advanced -->
+                    <TabItem x:Name="AdvancedTab" Header="Settings">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,0,8,8">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Closing the window" />
+                                <CheckBox x:Name="CloseToTrayCheck" Checked="CloseToTrayCheck_Changed" Unchecked="CloseToTrayCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Keep running in the system tray when I close the window" />
+                                </CheckBox>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Recording carries on in the background. Click the tray icon to open the window again; right-click it for the viewer, recording, or Exit." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Viewer shortcut" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="HotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                             PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                                             GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus"
+                                             ToolTip="Click here, then press the new shortcut. Backspace removes it." />
+                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Default" Click="ResetHotkey_Click"
+                                            ToolTip="Back to Ctrl+Shift+V" />
+                                </Grid>
+                                <TextBlock x:Name="HotkeyStatusText" Style="{StaticResource Hint}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Full-screen viewer shortcut" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="FullscreenHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                             PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                                             GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus"
+                                             ToolTip="Click here, then press the new shortcut. Backspace removes it." />
+                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Default" Click="ResetFullscreenHotkey_Click"
+                                            ToolTip="Back to Ctrl+Shift+F" />
+                                </Grid>
+                                <TextBlock x:Name="FullscreenHotkeyStatusText" Style="{StaticResource Hint}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Viewer" />
+                                <CheckBox x:Name="ClickToPauseCheck" Checked="ClickToPauseCheck_Changed" Unchecked="ClickToPauseCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Click the picture to pause and play" />
+                                </CheckBox>
+                                <TextBlock Style="{StaticResource Hint}" Text="A double-click still switches full screen on and off." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="FFmpeg (used for recording)" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="FfmpegPathBox" LostFocus="FfmpegPathBox_LostFocus"
+                                             ToolTip="Leave empty to find ffmpeg.exe automatically" />
+                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Browse…" Click="BrowseFfmpeg_Click" />
+                                </Grid>
+                                <TextBlock x:Name="FfmpegStatusText" Style="{StaticResource Hint}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Preview buffer (milliseconds)" />
+                                <TextBox x:Name="CachingBox" Width="100" HorizontalAlignment="Left" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Lower = less delay, higher = smoother over a weak network. Applies the next time you connect. Recordings are not affected." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="About recordings" />
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,0"
+                                           Text="Video is saved exactly as the camera sends it (no re-encoding), so recording uses very little CPU. The exception is when the date/time or text overlay is added to recordings: then the video is re-encoded. Recording opens its own connection to the camera, so it keeps going even if you disconnect the preview. If the camera drops off, recording reconnects on its own and continues in a new file." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Settings and logs" />
+                                <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,0,0,0" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

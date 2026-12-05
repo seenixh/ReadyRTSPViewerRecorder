@@ -1,0 +1,95 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows;
+using System.Windows.Threading;
+using RtspRecorder.Services;
+
+namespace RtspRecorder;
+
+public partial class App : Application
+{
+    // One running copy per settings folder. Starting the app again (e.g. while it sits in the tray) brings the
+    // existing window back instead of starting a second recorder. Copies with their own settings folder
+    // (RTSPRECORDER_SETTINGS_DIR) can still run side by side.
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _showRequest;
+
+    /// <summary>
+    /// Held while any copy of the app runs, so the installer and uninstaller can tell (Inno Setup's AppMutex)
+    /// and ask you to close it first. Must match AppMutex in installer\RtspRecorder.iss.
+    /// </summary>
+    private static Mutex? _runningMutex;
+    public const string RunningMutexName = "RtspRecorder_AppRunning";
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        _runningMutex = new Mutex(false, RunningMutexName);
+
+        var instanceKey = "RtspRecorder_" + Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(AppSettings.SettingsFolder.ToUpperInvariant())))[..16];
+        _instanceMutex = new Mutex(true, instanceKey + "_Instance", out bool firstInstance);
+        if (!firstInstance)
+        {
+            try
+            {
+                using var showRequest = EventWaitHandle.OpenExisting(instanceKey + "_Show");
+                showRequest.Set();
+            }
+            catch
+            {
+                // The other copy is still starting up or shutting down.
+            }
+            Shutdown();
+            return;
+        }
+
+        _showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, instanceKey + "_Show");
+        var listener = new Thread(() =>
+        {
+            while (_showRequest.WaitOne())
+                Dispatcher.BeginInvoke(() => (MainWindow as MainWindow)?.ShowFromTray());
+        })
+        {
+            IsBackground = true,
+            Name = "Second instance listener",
+        };
+        listener.Start();
+
+        try
+        {
+            LibVLCSharp.Shared.Core.Initialize();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("The video player (LibVLC) could not be loaded:\n\n" + ex.Message,
+                "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+
+        bool autoStart = e.Args.Any(a =>
+            a.Equals("--autostart", StringComparison.OrdinalIgnoreCase) ||
+            a.Equals("/autostart", StringComparison.OrdinalIgnoreCase));
+
+        var window = new MainWindow(autoStart);
+        MainWindow = window;
+        window.Show();
+    }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        // Windows is logging off or shutting down: finish the current file cleanly.
+        (MainWindow as MainWindow)?.StopRecordingForShutdown();
+        base.OnSessionEnding(e);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        AppLog.Write("Unhandled error: " + e.Exception);
+        MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message,
+            "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Error);
+        e.Handled = true;
+    }
+}

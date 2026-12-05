@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the system-tray icon (NotifyIcon). -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>RtspRecorder</RootNamespace>
+    <AssemblyName>RtspRecorder</AssemblyName>
+    <Product>Ready RTSP Viewer/Recorder</Product>
+    <AssemblyTitle>Ready RTSP Viewer/Recorder</AssemblyTitle>
+    <Version>1.6.0</Version>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+
+    <!-- 64-bit only; the LibVLC package would otherwise also copy the x86 native libraries. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+
+    <!-- WPF Fluent theme (ThemeMode) is still flagged as experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp.WPF" Version="3.10.2" />
+    <!-- Person / vehicle detection: ONNX Runtime with DirectML (any DirectX 12 graphics card, CPU fallback). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.24.4" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <!-- YOLOX-S (Apache-2.0), from https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0 -->
+    <None Include="Models\yolox_s.onnx" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Keep WinForms/GDI names out of the WPF code (Application, MessageBox, Brush, ... are WPF here). -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+</Project>

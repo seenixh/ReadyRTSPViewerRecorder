@@ -1,0 +1,299 @@
+# Ready RTSP Viewer/Recorder
+
+A Windows desktop app that shows a live RTSP stream (IP cameras, NVRs, encoders) and records it to disk,
+starting a new file at an interval you choose. A large DVR-style viewer replays any moment, and people,
+vehicles and animals that move are marked on its timeline, found on your own PC.
+
+**Download:** the installer is on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest).
+
+## Screenshots
+
+The screenshots show a generated test picture in place of a camera.
+
+![The main window: the stream address, a live preview, the recording status and the Recording tab's settings](docs/main-window.png)
+
+![The viewer: a recording paused at a mark; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the recordings list shows what was found in each](docs/viewer.png)
+
+![The Detection tab: looking for people and vehicles while recording, which kinds to mark, and the sensitivity](docs/detection-tab.png)
+
+![Choosing a close-up area: a box dragged over part of the picture, which detection also looks at in full detail](docs/close-up.png)
+
+## Install it
+
+Download `ReadyRTSPViewerRecorder-1.6.0-Setup.exe` from the
+[Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
+yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
+and Windows 11, and needs nothing else installed because the .NET runtime is included.
+
+- **Install for me only or for all users.** "Only for me" needs no admin rights and is the default.
+- **Shortcuts.** A Start-menu shortcut, plus optional desktop shortcut and "Start Ready RTSP Viewer/Recorder when I sign
+  in to Windows". Windows doesn't allow "/" in shortcut and folder names, so they're called "Ready RTSP
+  Viewer-Recorder".
+- **Upgrading from "RTSP Recorder"** (the app's earlier name): Setup replaces the old shortcuts with the new
+  ones and keeps your settings, recordings and install folder.
+- **FFmpeg.** If FFmpeg isn't found, a ticked option installs it with winget (needs internet). If that's not
+  possible, Setup explains how to install it yourself.
+- **Already running.** If Ready RTSP Viewer/Recorder is running, Setup and the uninstaller ask you to close it first.
+- **Uninstall** (Settings > Apps) removes the app but keeps your settings
+  (`%AppData%\RtspRecorder`) and of course your recordings.
+
+The installer isn't code-signed, so Windows SmartScreen may show "Windows protected your PC" the first
+time. Choose **More info**, then **Run anyway**.
+
+## Run it without installing
+
+Start `publish\RtspRecorder.exe`. To use it on another PC, copy the whole `publish` folder.
+
+Requirements:
+
+- Windows 10 or 11, 64-bit, with the .NET 10 Desktop Runtime.
+- FFmpeg, which does the recording. The app looks for `ffmpeg.exe` next to `RtspRecorder.exe`, on the PATH,
+  and in the usual winget, Chocolatey and Scoop install folders. You can also choose it on the **Settings**
+  tab. To install it: `winget install Gyan.FFmpeg`.
+
+The first launch from a new folder can take around 15 seconds while Windows scans the bundled VLC
+libraries. After that it starts in about a second.
+
+## Using it
+
+1. Enter the stream URL, for example `rtsp://192.168.1.20:554/stream1`. Credentials can go in the URL or in
+   the Username and Password fields. Special characters in the password are escaped for you. If you leave out
+   `rtsp://` it is added, and a doubled `rtsp://rtsp://` is fixed.
+   Leave **Transport** on **Auto** unless you have a reason to change it. In Auto, recording uses TCP and
+   switches to UDP when the server doesn't accept TCP. VLC's built-in RTSP server, which many Raspberry Pi
+   camera setups use, accepts only UDP.
+2. Click **Connect** to preview the stream.
+3. On the **Recording** tab, choose:
+   - **Save recordings to**: the output folder.
+   - **File name prefix**: files are named `prefix_YYYY-MM-DD_HH-MM-SS.ext`.
+   - **Format**: MP4 (fragmented, so a file still plays if the PC crashes mid-recording), MKV, or TS.
+   - **Start a new file every N seconds, minutes or hours**: the length of each file. Turn it off to record
+     one continuous file.
+   - **Line up new files with the clock**: for example, 15 minutes gives files that start at :00, :15, :30
+     and :45.
+   - **Record audio**: camera audio is converted to AAC so it fits in any container.
+   - **Connect and start recording when the app opens**: for unattended use. You can also start the app
+     with `RtspRecorder.exe --autostart`.
+   - **Automatically delete recordings older than N days**: when on, old recordings are deleted
+     automatically, without asking. The check runs when the app starts and every 30 minutes, and deletion
+     is permanent (not to the Recycle Bin). Only video files this app named
+     (`anything_YYYY-MM-DD_HH-MM-SS.mp4/.mkv/.ts`) directly in the recordings folder are deleted. Other
+     files and sub-folders are never touched. A file's age counts from when it finished recording. This
+     setting can be changed while recording.
+4. Click **Start recording**.
+
+While recording, **Next file in** on the recording card counts down to the next new file. It turns yellow
+80 % of the way through the file and red at 90 %. The viewer shows the same countdown.
+
+## Overlay tab (date, time and text on the video)
+
+- **Date and time:** pick a format (for example `2026-11-28 14:05:09` or `11/28/2026 02:05:09 PM`), on one
+  line or with the date above the time.
+- **Text:** your own text on one, two or three lines.
+- **Each one has its own settings:**
+  - **Position:** any corner, the center of an edge, or the middle.
+  - **Fine position:** move it anywhere with the **Left ↔ right** and **Top ↕ bottom** sliders (arrow keys
+    move it in small steps), or drag it on the main window's preview. 0 % and 100 % put it right against
+    the edge of the picture, outline included. **Reset**, or choosing a position again, puts it back on
+    the preset spot.
+  - **Line alignment:** left, center or right.
+  - **Font and size:** any installed font, bold where it has a bold style. Size is in pixels on a 1080p
+    picture and scales with the camera's resolution.
+  - **Color, outline color and outline thickness.**
+  - If both are in exactly the same spot, the date and time go above the text.
+- **Add it to recordings:** FFmpeg draws it into the video. That means re-encoding instead of copying. In
+  **Automatic**, the encoder is the graphics card's (NVIDIA NVENC, Intel Quick Sync or AMD AMF) when one
+  works, otherwise x264 on the CPU. Files come out at about the camera's own bitrate. Changes take effect
+  the next time you start recording.
+- **Show it on the live picture:** the preview and the viewer's live view show it where recordings will
+  have it, so you can arrange it before recording. Hover over it on the preview to see the frame you can
+  drag.
+
+## Detection tab (people and vehicles on the timeline)
+
+While recording, Ready RTSP Viewer/Recorder looks for **people and vehicles that move** and marks them on the viewer's
+timeline: green for people, blue for vehicles, purple for animals (off by default).
+
+- **What counts:** a person walking, a vehicle driving in, out or parking. Plants and trees blowing in the
+  wind, parked cars, and people walking past or getting out of a parked car are not marked. It uses the
+  YOLOX-S object detection model, and keeps an eye on each object from frame to frame to tell moving from
+  standing still.
+- **How long a mark lasts:** a person's mark lasts while they're in view. A vehicle's mark lasts only while
+  it's moving: from when it starts driving until it stops, not while it stays parked. A car that drives
+  behind the pillar and comes out again is one mark, and so is a person who walks behind something (the
+  pillar, a car) and comes back into view within 10 seconds.
+- **Partly hidden vehicles:** a car crossing behind the pillar or past parked cars is followed even when only
+  part of it shows, so it isn't mistaken for the parked cars it passes.
+- **Live:** the recording is checked as it's written, so marks appear a few seconds after someone moves.
+- **On the graphics card** (any DirectX 12 card: Intel, NVIDIA or AMD), each picture is looked at in two
+  halves, which finds smaller, more distant people. Without one, the CPU looks at whole pictures, fewer per
+  second, and may miss distant people.
+- **Sensitivity:** *Fewer marks* (only clear sightings), *Normal*, or *More marks* (also unclear, distant
+  ones).
+- **Look closer at part of the picture:** on the Detection tab, **Choose area…** shows a picture from your
+  newest recording (or the live preview). Drag a box over the part where people and vehicles look small, such
+  as the far side of a parking lot. That part is then also looked at in full detail, so a person crossing the
+  back of the lot or a car passing between parked cars is found, not just once they come close. Up to
+  640 × 640 pixels is looked at in full detail; a bigger box gets a little less. It adds about half as much
+  again to the graphics card's work for detection. It applies from the next recording file and to recordings
+  checked from then on; **Remove** goes back to looking at the whole picture the usual way only.
+- **Older recordings:** **Check older recordings** goes through every recording in the folder that hasn't been
+  checked, newest first, about 8 times faster than real time on a graphics card. To check just one, right-click
+  it in the Files tab or the viewer's list and choose **Find people and vehicles**.
+- **Checked by an earlier version:** recordings checked by an earlier version of the detector keep their
+  marks. They show "(older check)" in the lists, the viewer offers **Check again**, and **Check older
+  recordings** includes them. Checking again uses the current rules: since 1.3.1 vehicles are marked only
+  while moving, and since 1.4.2 partly hidden vehicles and people who walk behind something are followed.
+- **The lists** show what was found in each recording, e.g. "2 people, 1 vehicle".
+- **Where it's kept:** in a `Detections` folder inside the recordings folder, one small file per recording.
+  It's deleted along with its recording (including by automatic deletion).
+- **Privacy:** the video is analysed on this PC; it isn't uploaded anywhere.
+- **Limits:** a car hidden for most of the short time it moves (crossing behind the pillar and the parked
+  cars in a second or two) can still be missed, and so can very small, distant people: the picture is
+  looked at about 0.6 times its full size, so someone at the back of the parking lot is only a few dozen
+  pixels tall (unless that part is looked at closer, see above). Overcast or hazy light makes little
+  difference; distance does. Animals: the model knows
+  cats, dogs and larger animals, not small ones like squirrels or birds.
+
+In the viewer, hover over a mark to see what it was and when, and click it to watch from just before. The
+**‹** and **›** buttons by the summary above the timeline (or Ctrl+← / Ctrl+→) jump to the previous or next
+one. For a recording that hasn't been checked, the viewer offers **Find people and vehicles**.
+
+## Settings tab
+
+- **Keep running in the system tray when I close the window:** the close button hides the app to the
+  notification area instead of exiting, and recording carries on. Click the tray icon to bring the window
+  back. Right-click it to open the viewer, start or stop recording, or **Exit**. Starting the app again
+  also brings the hidden window back, since only one copy runs per settings folder. Windows 11 first puts
+  new tray icons under the **^** (hidden icons) arrow; drag it onto the taskbar to keep it visible.
+- **Viewer shortcut:** click the box and press a new combination (Ctrl, Alt or the Windows key plus a key).
+  Backspace removes it, and **Default** goes back to Ctrl+Shift+V. The shortcut works system-wide, even while
+  the app is minimized or in the tray. While the app is running, other programs don't receive that
+  combination. Many programs use Ctrl+Shift+V to paste as plain text, so pick something else if you
+  rely on that. If another program already owns the combination, the box says so, and the shortcut then
+  works only while Ready RTSP Viewer/Recorder is the active window.
+- **Full-screen viewer shortcut:** opens the viewer straight into full screen, and pressing it again closes
+  the viewer. If the viewer is already open in a window, it goes full screen. It's set the same way as the
+  viewer shortcut, and **Default** goes back to Ctrl+Shift+F. Some programs use Ctrl+Shift+F to search
+  (for example Find in Files), so pick something else if you rely on that.
+- **Click the picture to pause and play** (on by default): a click on the viewer's picture pauses or plays.
+  Turn it off if you'd rather a click did nothing. Double-clicking still switches full screen either way.
+
+## Viewer (Ctrl+Shift+V, or Ctrl+Shift+F for full screen)
+
+Press **Ctrl+Shift+V** from anywhere, even with the app minimized or in the tray, or click **Viewer** under the
+preview, to open a large viewer window. **Ctrl+Shift+F** opens it in full screen. It shows the live stream
+and works like a DVR for the current recording:
+
+- **Click to pause:** click the picture to pause, and click again to play. A double-click switches full
+  screen and leaves playing or paused as it was. It can be turned off on the Settings tab.
+- **Full screen:** double-click the picture to go full screen, and double-click again to leave. In full
+  screen the controls float over the bottom of the picture and disappear after 2 seconds without mouse
+  movement. Move the mouse to bring them back. They stay up while the mouse is over them.
+- **Closing:** the **✕** button at the right end of the controls closes the viewer, including in full
+  screen, where there's no title bar.
+- **Timeline:** covers the current recording, from when you pressed Record until now (or a longer period;
+  see **Activity period** below). Drag or click it to
+  replay any moment. Replay plays smoothly across the split files, and the badge switches between
+  **LIVE** and **REPLAY**, showing how far behind live you are.
+- **Activity period:** the button to the right of the time (**This recording** at first) sets how much the
+  timeline and its activity bar cover. Choose **15 minutes**, **30**, **60** or **120 minutes**, **6**, **12**,
+  **24**, **36**, **48**, **72** or **96 hours**, or **Custom time…** (1 minute to 31 days). The timeline then
+  runs from that long ago until now, across all the recordings in the folder, with the people and vehicles
+  found in them. Click a mark, or anywhere on the timeline, to play that moment. A stretch with nothing
+  recorded skips ahead to the next recording. The summary counts what was found in the period. If some
+  recordings in it haven't been checked yet, **Check N recordings** checks them, newest first. The choice
+  stays until you change it or restart the app; **This recording** goes back to the current recording.
+  A file played from the list that's older than the period shows on its own timeline.
+- **Pause** freezes the live picture. **Play** then carries on from that moment out of the recording, so
+  nothing is missed. **Live** jumps back to the live stream.
+- **Back and forward buttons:** each jumps 10 seconds by default. Right-click either one to choose another
+  length (1 second to 10 minutes), or **Custom…** for any length up to 24 hours, optionally for both
+  directions. The buttons show the current length, and ← / → use the same lengths.
+- **Frame by frame:** the |◁ and ▷| buttons (or `,` and `.`) step one frame back or forward and pause. Going
+  forward uses the player itself. Going back shows the exact earlier frame, decoded by FFmpeg, so it works
+  on any recording. The time then shows hundredths of a second, and **Snapshot** saves that exact frame.
+  **Play** carries on from the frame on screen.
+- **Files:** opens a list of the recordings in the recordings folder, newest first. Double-click one (or
+  right-click, **Play here**) to play it in the viewer. A file from the current recording plays on the
+  recording's timeline. An older file plays on its own (badge **PLAYBACK**) with its own timeline, then
+  carries on with the next recording in the folder. Right-click also offers **Open in the default player**
+  and **Show in folder**. In full screen the list floats over the right side of the picture.
+- **Next file in:** while recording, a badge counts down to the next new file. It turns yellow at 80 % of
+  the file length and red at 90 %.
+- **Record / Stop recording** and **Connect / Disconnect** control the same recording and connection as
+  the main window. You can still replay the recording while disconnected.
+- **Snapshot** saves the picture on screen to the recordings folder. The file is named after the moment it
+  shows, which is useful when replaying.
+- **Volume** goes up to 125 % like VLC's; above 100 % boosts quiet audio, and the percentage turns amber.
+  Volume and mute are the viewer's own settings. The small preview in the main window is silenced while
+  the viewer is open, so you don't hear the sound twice.
+- **Rewinding needs a recording.** It covers the current recording, or the last one after you stop (with an
+  activity period, the recordings in the folder from that period, even when you're not recording). Live
+  is always about 4 seconds ahead of the furthest point you can replay, because the newest seconds
+  aren't written to disk yet.
+
+| Key | Action |
+| --- | --- |
+| Space | Pause / play |
+| ← / → | Back / forward 10 seconds or your chosen length (hold Shift for 1 minute) |
+| , / . | Previous / next frame |
+| L or End | Go to live |
+| Home | Start of the recording |
+| Ctrl+← / Ctrl+→ | Previous / next person or vehicle |
+| Ctrl+R | Start / stop recording |
+| S | Snapshot |
+| M | Mute |
+| ↑ / ↓ | Volume |
+| F11 or F (or double-click) | Full screen |
+| Esc | Leave full screen, or close the viewer |
+| Ctrl+Shift+V (or your shortcut) | Close the viewer, or bring it to the front if it's behind |
+| Ctrl+Shift+F (or your shortcut) | Full screen; in full screen, close the viewer |
+
+## How it behaves
+
+- **No re-encoding.** Video is copied exactly as the camera sends it, so CPU use is very low. The exception
+  is when the date/time or text overlay is added to recordings (see the Overlay tab).
+- **No gaps between files.** A new file starts on the next keyframe after the interval, so each file can be
+  a second or two longer than the length you set.
+- **Recording is independent of the preview.** It uses its own connection to the camera and keeps running if
+  you disconnect the preview. Some cameras limit how many connections they accept, so if one fails, check the
+  camera's limit.
+- **Auto-reconnect.** If the camera drops off, both the preview and the recording retry, waiting 2 s, then
+  4 s, and so on up to 30 s between attempts. Recording continues in a new file.
+- **Readable errors.** When the camera can't be reached, the panel says why, for example a wrong password
+  (401), a wrong stream path (404), a camera that doesn't respond, or a server that doesn't accept TCP (461).
+  The full FFmpeg output is on the **Log** tab.
+- **Clean shutdown.** Stopping, exiting the app (it asks first while recording) and Windows shutdown all
+  finish the current file properly. If the app crashes, FFmpeg is killed with it, and the MP4 written so far stays playable.
+- **Files tab.** Lists the recordings in the output folder. Double-click a file to play it, or right-click
+  it for **Show in folder**.
+- **Snapshot.** Saves a PNG of the preview to the output folder.
+
+Settings are saved in `%AppData%\RtspRecorder\settings.json`. To keep separate settings, for example one
+copy per camera, set the `RTSPRECORDER_SETTINGS_DIR` environment variable to another folder before
+starting the app. The URL and password are encrypted for your
+Windows account. A daily log is written to `%AppData%\RtspRecorder\logs`, and logs older than 30 days are
+deleted automatically.
+
+## Building from source
+
+```powershell
+cd RtspRecorder
+dotnet publish -c Release -o ..\publish
+```
+
+This needs the .NET 10 SDK. The project uses WPF with the Fluent theme, LibVLCSharp for the preview, and
+FFmpeg's segment muxer for recording. The recording logic is in `Services\FfmpegRecorder.cs`.
+
+To build the installer (needs Inno Setup 6, `winget install JRSoftware.InnoSetup`):
+
+```powershell
+.\installer\build.ps1
+```
+
+This publishes a self-contained build into `installer\stage` and compiles `installer\RtspRecorder.iss` into
+`installer\Output\ReadyRTSPViewerRecorder-<version>-Setup.exe`. The version comes from `<Version>` in
+`RtspRecorder\RtspRecorder.csproj`. Keep `AppId` in the script unchanged so new versions upgrade the
+existing install. `installer\ThirdPartyNotices.txt` lists the bundled open-source components (LibVLC and
+LibVLCSharp are LGPL-2.1-or-later) and is installed next to the app.

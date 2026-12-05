@@ -1,0 +1,135 @@
+<UserControl x:Class="RtspRecorder.OverlayStyleEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RtspRecorder">
+    <!-- Edits the look and place of one overlay block (DataContext = an OverlayItem). -->
+    <UserControl.Resources>
+        <local:HexToBrushConverter x:Key="HexToBrush" />
+        <Style x:Key="SmallLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="2,10,0,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="10" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Style="{StaticResource SmallLabel}" Text="Position" />
+        <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" SelectedIndex="{Binding PositionIndex}"
+                  ToolTip="Where on the picture this goes">
+            <ComboBoxItem Content="Top left" />
+            <ComboBoxItem Content="Top center" />
+            <ComboBoxItem Content="Top right" />
+            <ComboBoxItem Content="Middle left" />
+            <ComboBoxItem Content="Center" />
+            <ComboBoxItem Content="Middle right" />
+            <ComboBoxItem Content="Bottom left" />
+            <ComboBoxItem Content="Bottom center" />
+            <ComboBoxItem Content="Bottom right" />
+        </ComboBox>
+
+        <!-- Fine position: the sliders, or drag the text on the preview. 0 % and 100 % put it against the edge. -->
+        <Grid Grid.Row="2" Grid.ColumnSpan="3" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource SmallLabel}" Margin="2,0,0,0" VerticalAlignment="Center"
+                       TextWrapping="Wrap" Text="Fine position (you can also drag it on the preview)" />
+            <Button Grid.Column="1" Margin="8,0,0,0" Padding="10,2" Content="Reset" Click="ResetPlace_Click"
+                    IsEnabled="{Binding IsMoved}" ToolTip="Back to the spot chosen under Position" />
+        </Grid>
+        <TextBlock Grid.Row="3" Style="{StaticResource SmallLabel}" Margin="2,6,0,2">
+            <Run Text="Left ↔ right:" /> <Run Text="{Binding XText, Mode=OneWay}" />
+        </TextBlock>
+        <Slider Grid.Row="4" Minimum="0" Maximum="100" SmallChange="0.1" LargeChange="1" Value="{Binding XPercent}"
+                ToolTip="0 % puts it right against the left edge, 100 % against the right edge. Arrow keys move it in small steps." />
+        <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource SmallLabel}" Margin="2,6,0,2">
+            <Run Text="Top ↕ bottom:" /> <Run Text="{Binding YText, Mode=OneWay}" />
+        </TextBlock>
+        <Slider Grid.Row="4" Grid.Column="2" Minimum="0" Maximum="100" SmallChange="0.1" LargeChange="1" Value="{Binding YPercent}"
+                ToolTip="0 % puts it right against the top edge, 100 % against the bottom edge. Arrow keys move it in small steps." />
+
+        <TextBlock Grid.Column="2" Style="{StaticResource SmallLabel}" Text="Line alignment" />
+        <ComboBox Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" SelectedIndex="{Binding AlignIndex}"
+                  ToolTip="How the lines line up with each other when there's more than one">
+            <ComboBoxItem Content="Left" />
+            <ComboBoxItem Content="Center" />
+            <ComboBoxItem Content="Right" />
+        </ComboBox>
+
+        <TextBlock Grid.Row="5" Grid.ColumnSpan="3" Style="{StaticResource SmallLabel}" Text="Font" />
+        <Grid Grid.Row="6" Grid.ColumnSpan="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <ComboBox x:Name="FontCombo" HorizontalAlignment="Stretch" SelectedItem="{Binding FontFamily}"
+                      IsTextSearchEnabled="True" MaxDropDownHeight="360">
+                <ComboBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ComboBox.ItemsPanel>
+            </ComboBox>
+            <ToggleButton Grid.Column="1" Margin="6,0,0,0" MinWidth="40" IsChecked="{Binding Bold}"
+                          ToolTip="Bold (if the font has a bold style)">
+                <TextBlock Text="B" FontWeight="Bold" />
+            </ToggleButton>
+        </Grid>
+
+        <TextBlock Grid.Row="7" Style="{StaticResource SmallLabel}">
+            <Run Text="Size:" /> <Run Text="{Binding SizeText, Mode=OneWay}" />
+        </TextBlock>
+        <Slider Grid.Row="8" Minimum="8" Maximum="200" SmallChange="1" LargeChange="10" Value="{Binding Size}"
+                IsSnapToTickEnabled="True" TickFrequency="1"
+                ToolTip="Text height in pixels on a 1080p picture. It scales with the camera's resolution." />
+
+        <TextBlock Grid.Row="7" Grid.Column="2" Style="{StaticResource SmallLabel}">
+            <Run Text="Outline:" /> <Run Text="{Binding OutlineText, Mode=OneWay}" />
+        </TextBlock>
+        <Slider Grid.Row="8" Grid.Column="2" Minimum="0" Maximum="10" SmallChange="1" LargeChange="1"
+                Value="{Binding OutlineWidth}" IsSnapToTickEnabled="True" TickFrequency="1"
+                ToolTip="Outline thickness in pixels. An outline keeps the text readable on any background." />
+
+        <TextBlock Grid.Row="9" Style="{StaticResource SmallLabel}" Text="Text color" />
+        <Button Grid.Row="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="TextColor_Click"
+                ToolTip="Choose the text color">
+            <StackPanel Orientation="Horizontal">
+                <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" Margin="0,0,8,0"
+                        BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
+                        Background="{Binding Color, Converter={StaticResource HexToBrush}}" />
+                <TextBlock Text="{Binding Color}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Button>
+
+        <TextBlock Grid.Row="9" Grid.Column="2" Style="{StaticResource SmallLabel}" Text="Outline color" />
+        <Button Grid.Row="10" Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                Click="OutlineColor_Click" ToolTip="Choose the outline color">
+            <StackPanel Orientation="Horizontal">
+                <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" Margin="0,0,8,0"
+                        BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
+                        Background="{Binding OutlineColor, Converter={StaticResource HexToBrush}}" />
+                <TextBlock Text="{Binding OutlineColor}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Button>
+    </Grid>
+</UserControl>

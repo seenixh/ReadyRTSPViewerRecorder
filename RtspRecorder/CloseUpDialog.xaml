@@ -1,0 +1,51 @@
+<Window x:Class="RtspRecorder.CloseUpDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Look closer at part of the picture"
+        Icon="Assets/app.ico"
+        Width="1040" Height="760" MinWidth="640" MinHeight="480"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock TextWrapping="Wrap"
+                   Text="Drag a box over the part of the picture where people and vehicles look small, such as the far side of the parking lot. That part is then also looked at in full detail." />
+
+        <Border Grid.Row="1" Margin="0,10" Background="Black">
+            <Viewbox Stretch="Uniform">
+                <Grid x:Name="PictureGrid" Background="Transparent" Cursor="Cross"
+                      MouseLeftButtonDown="Picture_MouseLeftButtonDown" MouseMove="Picture_MouseMove"
+                      MouseLeftButtonUp="Picture_MouseLeftButtonUp" LostMouseCapture="Picture_LostMouseCapture">
+                    <Image x:Name="PictureImage" Stretch="Fill" />
+                    <!-- Darkens everything outside the box -->
+                    <Path x:Name="Shade" Fill="#99000000" IsHitTestVisible="False" />
+                    <Rectangle x:Name="AreaRect" Stroke="#FFFFC83D" HorizontalAlignment="Left" VerticalAlignment="Top"
+                               IsHitTestVisible="False" Visibility="Collapsed" />
+                </Grid>
+            </Viewbox>
+        </Border>
+
+        <TextBlock x:Name="InfoText" Grid.Row="2" TextWrapping="Wrap" FontSize="12"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+        <Grid Grid.Row="3" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" Margin="0,0,16,0"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="Looking closer adds about half as much again to the graphics card's work for detection." />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button x:Name="OkButton" Content="OK" MinWidth="90" IsDefault="True" IsEnabled="False"
+                        Style="{DynamicResource AccentButtonStyle}" Click="Ok_Click" />
+                <Button Content="Cancel" MinWidth="90" Margin="8,0,0,0" IsCancel="True" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

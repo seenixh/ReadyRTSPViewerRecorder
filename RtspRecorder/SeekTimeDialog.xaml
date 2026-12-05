@@ -1,0 +1,29 @@
+<Window x:Class="RtspRecorder.SeekTimeDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Seek time"
+        Icon="Assets/app.ico"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+    <StackPanel Margin="20" MinWidth="320">
+        <TextBlock x:Name="PromptText" Text="Jump back by" FontWeight="SemiBold" Margin="0,0,0,10" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="AmountBox" HorizontalContentAlignment="Right" />
+            <ComboBox x:Name="UnitCombo" Grid.Column="1" Margin="8,0,0,0" HorizontalAlignment="Stretch" SelectedIndex="0">
+                <ComboBoxItem Content="seconds" />
+                <ComboBoxItem Content="minutes" />
+            </ComboBox>
+        </Grid>
+        <CheckBox x:Name="BothCheck" Margin="0,12,0,0" Content="Use the same time for both directions" />
+        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
+                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="OK" MinWidth="90" IsDefault="True" Style="{DynamicResource AccentButtonStyle}" Click="Ok_Click" />
+            <Button Content="Cancel" MinWidth="90" Margin="8,0,0,0" IsCancel="True" />
+        </StackPanel>
+    </StackPanel>
+</Window>

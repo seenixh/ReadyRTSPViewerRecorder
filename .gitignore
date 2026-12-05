@@ -1,0 +1,8 @@
+# Build output
+bin/
+obj/
+publish/
+installer/stage/
+installer/Output/
+*.user
+.vs/
