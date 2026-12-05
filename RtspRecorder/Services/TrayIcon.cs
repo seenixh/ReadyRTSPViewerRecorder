@@ -1,6 +1,4 @@
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
 
 namespace RtspRecorder.Services;
@@ -15,11 +13,13 @@ public sealed class TrayIcon : IDisposable
     private readonly Forms.ToolStripMenuItem _recordItem;
     private bool _recording;
 
-    public TrayIcon(Stream iconStream)
+    /// <param name="iconStream">The app icon.</param>
+    /// <param name="recordingIconStream">The same camera with a red lens, shown while recording.</param>
+    public TrayIcon(Stream iconStream, Stream recordingIconStream)
     {
         var size = Forms.SystemInformation.SmallIconSize;
         _normalIcon = new Icon(iconStream, size);
-        _recordingIcon = MakeRecordingIcon(_normalIcon, size);
+        _recordingIcon = new Icon(recordingIconStream, size);
 
         var open = new Forms.ToolStripMenuItem("Open Ready RTSP Viewer/Recorder", null, (_, _) => OpenRequested?.Invoke());
         open.Font = new Font(open.Font, FontStyle.Bold);
@@ -56,7 +56,7 @@ public sealed class TrayIcon : IDisposable
         set => _icon.Visible = value;
     }
 
-    /// <summary>Shows a red dot on the icon while recording, and the viewer shortcut in the menu.</summary>
+    /// <summary>Turns the icon's lens red while recording, and shows the viewer shortcut in the menu.</summary>
     public void Update(bool recording, string? viewerShortcut)
     {
         _recording = recording;
@@ -76,34 +76,4 @@ public sealed class TrayIcon : IDisposable
         _normalIcon.Dispose();
         _recordingIcon.Dispose();
     }
-
-    private static Icon MakeRecordingIcon(Icon baseIcon, Size size)
-    {
-        using var bitmap = new Bitmap(size.Width, size.Height);
-        using (var g = Graphics.FromImage(bitmap))
-        {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.DrawIcon(baseIcon, new Rectangle(0, 0, size.Width, size.Height));
-            float d = size.Width * 0.56f;
-            float x = size.Width - d, y = size.Height - d;
-            using var ring = new SolidBrush(Color.FromArgb(255, 24, 26, 32));
-            using var red = new SolidBrush(Color.FromArgb(255, 232, 17, 35));
-            g.FillEllipse(ring, x, y, d, d);
-            g.FillEllipse(red, x + d * 0.14f, y + d * 0.14f, d * 0.72f, d * 0.72f);
-        }
-
-        var handle = bitmap.GetHicon();
-        try
-        {
-            using var temporary = Icon.FromHandle(handle);
-            return (Icon)temporary.Clone();
-        }
-        finally
-        {
-            DestroyIcon(handle);
-        }
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool DestroyIcon(IntPtr handle);
 }

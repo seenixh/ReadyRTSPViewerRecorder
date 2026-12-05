@@ -20,7 +20,7 @@ The screenshots show a generated test picture in place of a camera.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.6.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.6.1-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -162,8 +162,8 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
 ## Settings tab
 
 - **Keep running in the system tray when I close the window:** the close button hides the app to the
-  notification area instead of exiting, and recording carries on. Click the tray icon to bring the window
-  back. Right-click it to open the viewer, start or stop recording, or **Exit**. Starting the app again
+  notification area instead of exiting, and recording carries on. The tray icon's lens turns red while
+  recording. Click the tray icon to bring the window back. Right-click it to open the viewer, start or stop recording, or **Exit**. Starting the app again
   also brings the hidden window back, since only one copy runs per settings folder. Windows 11 first puts
   new tray icons under the **^** (hidden icons) arrow; drag it onto the taskbar to keep it visible.
 - **Viewer shortcut:** click the box and press a new combination (Ctrl, Alt or the Windows key plus a key).

@@ -1708,7 +1708,8 @@ public partial class MainWindow : Window
         try
         {
             var stream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"))!.Stream;
-            _tray = new TrayIcon(stream);
+            var recordingStream = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app-recording.ico"))!.Stream;
+            _tray = new TrayIcon(stream, recordingStream);
             _tray.OpenRequested += ShowFromTray;
             _tray.ViewerRequested += OpenViewer;
             _tray.ToggleRecordingRequested += ToggleRecording;

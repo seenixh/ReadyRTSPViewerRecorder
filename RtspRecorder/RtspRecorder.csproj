@@ -12,7 +12,7 @@
     <AssemblyName>RtspRecorder</AssemblyName>
     <Product>Ready RTSP Viewer/Recorder</Product>
     <AssemblyTitle>Ready RTSP Viewer/Recorder</AssemblyTitle>
-    <Version>1.6.0</Version>
+    <Version>1.6.1</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
 
     <!-- 64-bit only; the LibVLC package would otherwise also copy the x86 native libraries. -->
@@ -34,6 +34,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <!-- The tray icon while recording (the camera with a red lens); both are drawn by make-icon.ps1. -->
+    <Resource Include="Assets\app-recording.ico" />
     <!-- YOLOX-S (Apache-2.0), from https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0 -->
     <None Include="Models\yolox_s.onnx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
