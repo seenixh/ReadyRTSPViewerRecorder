@@ -86,6 +86,12 @@ public sealed class AppSettings
     // --- Watching and controlling the app from a web browser ---
     public WebAccessSettings Web { get; set; } = new();
 
+    // --- Updates from GitHub ---
+    public bool AutoUpdate { get; set; } = true;
+    /// <summary>A version whose update didn't install, and when: it's tried again a day later.</summary>
+    public string? UpdateFailedVersion { get; set; }
+    public DateTime? UpdateFailedUtc { get; set; }
+
     [JsonIgnore]
     public string Url
     {

@@ -340,12 +340,12 @@ public partial class MainWindow
             Settings: settings,
             Prune: new WebPrune(_settings.PruneEnabled, _settings.PruneDays),
             Viewer: new WebViewer(AppSettings.ClampStep(_settings.ViewerBackSeconds), AppSettings.ClampStep(_settings.ViewerForwardSeconds)),
-            Changes: _webChanges);
+            Changes: _webChanges,
+            Update: UpdateStatusLine,
+            Project: Updater.ProjectUrl);
     }
 
-    private static readonly string AppVersion =
-        Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-            .Split('+')[0] ?? "";
+    private static string AppVersion => Updater.CurrentVersionText;
 
     private string? ApplyWebSettings(WebSettingsUpdate update, string who)
     {

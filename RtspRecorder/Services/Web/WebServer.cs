@@ -50,6 +50,14 @@ internal sealed class WebServer : IAsyncDisposable
         _files = LoadPageFiles();
     }
 
+    private int _streaming;          // live pictures, playbacks and downloads being sent now
+    private long _lastStreamTicks;   // when the last one ended
+
+    /// <summary>Someone is watching or downloading through the web page now (or was in the last 2 minutes).</summary>
+    public bool InUse =>
+        Volatile.Read(ref _streaming) > 0 ||
+        DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastStreamTicks) < TimeSpan.FromMinutes(2).Ticks;
+
     public int Port { get; }
     public bool LoopbackOnly { get; private set; }
 
@@ -181,7 +189,22 @@ internal sealed class WebServer : IAsyncDisposable
                 return;
             }
         }
-        await next(context).ConfigureAwait(false);
+        if (path is not ("/api/live.mp4" or "/api/live.mjpg" or "/api/play.mp4" or "/api/download"))
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        Interlocked.Increment(ref _streaming);
+        try
+        {
+            await next(context).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _streaming);
+            Interlocked.Exchange(ref _lastStreamTicks, DateTime.UtcNow.Ticks);
+        }
     }
 
     private void MapRoutes(WebApplication web)

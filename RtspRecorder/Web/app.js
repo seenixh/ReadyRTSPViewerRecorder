@@ -306,6 +306,12 @@
 
     head('App');
     row('Version', `${s.app} ${s.version}`);
+    row('Updates', s.update);
+    const link = el('a', null, s.project.replace(/^https:\/\//, ''));
+    link.href = s.project;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    row('Website', link);
   }
 
   // ------------------------------------------------------------------ recordings in the period shown

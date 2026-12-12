@@ -3,7 +3,8 @@
 A Windows desktop app that shows a live RTSP stream (IP cameras, NVRs, encoders) and records it to disk,
 starting a new file at an interval you choose. A large DVR-style viewer replays any moment, and people,
 vehicles and animals that move are marked on its timeline, found on your own PC. A web page lets you watch
-and control it from a phone, tablet or another computer on your home network.
+and control it from a phone, tablet or another computer on your home network, and the app keeps itself up
+to date from this page's releases.
 
 **Download:** the installer is on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest).
 
@@ -21,7 +22,7 @@ The screenshots show a generated test picture in place of a camera.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.7.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.8.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -46,7 +47,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.7.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.8.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -71,6 +72,29 @@ Start-Process -Wait $entry.UninstallString.Trim('"') '/VERYSILENT /SUPPRESSMSGBO
 
 Like a normal uninstall, it keeps your settings and recordings. If the app is running, it stops without
 removing anything.
+
+### Updates
+
+From version 1.8.0 the app keeps itself up to date from the
+[Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases), without asking:
+
+- It checks GitHub a minute after it starts and then every 6 hours. A new version is downloaded in the
+  background and checked against the SHA-256 checksum GitHub lists for it; a download that doesn't match is
+  thrown away.
+- It installs with Setup's silent install (no windows) when the app isn't in use: no viewer, web page
+  video or message open, no check of recordings running, and the PC not used for 10 minutes (straight away
+  if the window is in the tray or minimized). **While recording, it waits for the night (2 to 5 AM).** If
+  that moment doesn't come, the night rule is dropped after 3 days and the rest after 7.
+- The app closes, Setup installs the new version and starts it again, and it carries on where it was:
+  recording (in a new file, after a gap of about half a minute), the preview, the viewer, and the window in
+  the tray or minimized. Settings and recordings are kept. The Log tab says what happened.
+- If an update doesn't install, the old version starts again and the same version is tried again a day
+  later. Setup's log is in `%AppData%\RtspRecorder\logs\update-<version>.txt`.
+- **Settings tab > Updates:** turn automatic updates off, **Check now**, or **Update now** to install a
+  downloaded version straight away.
+- Updating itself needs the "Only for me" install (the default). If the app was installed for all users, or
+  isn't installed by Setup, it only says on the Settings tab that a new version is available, with a button
+  to the download page.
 
 ## Run it without installing
 
@@ -211,6 +235,7 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
 - **Click the picture to pause and play** (on by default): a click on the viewer's picture pauses or plays.
   Turn it off if you'd rather a click did nothing. Double-clicking still switches full screen either way.
 - **Web access:** see [Web page](#web-page-watch-and-control-from-a-browser).
+- **Updates:** see [Updates](#updates). **About** shows the version and a link to this page on GitHub.
 
 ## Web page (watch and control from a browser)
 
@@ -242,7 +267,8 @@ The page works like the viewer:
 - **Activity:** what was found, newest first. Tap one to watch it.
 - **Recordings:** play, download, or check for people and vehicles (one, or all those shown that haven't been
   checked).
-- **Status:** recording state, current file, time to the next file, bitrate, free space and detection.
+- **Status:** recording state, current file, time to the next file, bitrate, free space, detection, the
+  version and updates, and a link to the GitHub page.
 - **Settings:** the recording settings (while not recording) and the detection settings.
 - **Record / Stop** at the top starts and stops recording. Stopping asks first.
 

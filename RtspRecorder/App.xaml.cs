@@ -19,7 +19,10 @@ public partial class App : Application
     /// and ask you to close it first. Must match AppMutex in installer\RtspRecorder.iss.
     /// </summary>
     private static Mutex? _runningMutex;
-    public const string RunningMutexName = "RtspRecorder_AppRunning";
+    public static string RunningMutexName { get; } =
+        Environment.GetEnvironmentVariable("RTSPRECORDER_APP_MUTEX") is { Length: > 0 } testName // tests only
+            ? testName
+            : "RtspRecorder_AppRunning";
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -73,8 +76,16 @@ public partial class App : Application
             a.Equals("--autostart", StringComparison.OrdinalIgnoreCase) ||
             a.Equals("/autostart", StringComparison.OrdinalIgnoreCase));
 
-        var window = new MainWindow(autoStart);
+        // Started again after installing an update: carry on as before, without taking the focus from what
+        // you're doing (unless you clicked Update now).
+        var resume = UpdateResume.Take();
+        var window = new MainWindow(autoStart, resume);
         MainWindow = window;
+        if (resume != null)
+        {
+            window.ShowActivated = resume.Manual;
+            if (resume.Window is "minimized" or "tray") window.WindowState = WindowState.Minimized;
+        }
         window.Show();
     }
 

@@ -84,10 +84,11 @@ public partial class MainWindow : Window
     private bool _settingCheckQuietly; // the app is changing a checkbox itself; don't treat it as the user's choice
     private DateTime? _lastPrune;
 
-    public MainWindow(bool autoStartRequested)
+    internal MainWindow(bool autoStartRequested, UpdateResume? resume = null)
     {
         InitializeComponent();
         _autoStartRequested = autoStartRequested;
+        _resume = resume;
         _settings = AppSettings.Load();
 
         _libVlc = new LibVLC("--no-video-title-show", "--no-snapshot-preview");
@@ -153,8 +154,13 @@ public partial class MainWindow : Window
         UpdateDetectionStatus();
         if (_settings.PruneEnabled) _ = RunPruneAsync(announce: false);
         if (_settings.Web.Enabled && _settings.Web.HasPassword) _ = RestartWebServerAsync();
+        StartUpdater();
 
-        if (_autoStartRequested || _settings.AutoStartOnLaunch)
+        if (_resume != null)
+        {
+            ResumeAfterUpdate(_resume);
+        }
+        else if (_autoStartRequested || _settings.AutoStartOnLaunch)
         {
             if (GetStreamUrl(out _) != null)
             {
@@ -205,6 +211,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _uiTimer.Stop();
+        _updateTimer?.Stop();
         _overlaySaveTimer.Stop();
         _settings.Overlay.Changed -= OnOverlayChanged;
         PreviewOverlay.Settings = null;
@@ -270,6 +277,7 @@ public partial class MainWindow : Window
         SettingsPathText.Text = $"Settings: {AppSettings.SettingsFolder}\nLogs: {AppLog.Folder}\n" +
                                 "The stream URL and password are stored encrypted for your Windows account.";
         LoadWebSettingsIntoUi();
+        LoadUpdateSettingsIntoUi();
     }
 
     private void SaveSettingsFromUi()
@@ -1731,11 +1739,12 @@ public partial class MainWindow : Window
     private void UpdateTray() =>
         _tray?.Update(_recorder != null, _viewerGesture != null ? Shortcut.ToText(_viewerGesture) : null);
 
-    private void HideToTray()
+    private void HideToTray(bool quiet = false)
     {
         SaveSettingsFromUi();
         _tray!.Visible = true;
         _hiddenToTray = true;
+        if (quiet) _trayTipShown = true;
         Hide();
         if (_previewWanted)
         {
@@ -1745,9 +1754,10 @@ public partial class MainWindow : Window
             _previewGeneration++;
             EnqueuePlayer(() => _player.Stop());
         }
-        AppendLog(_recorder != null
-            ? "Window closed to the system tray; recording continues."
-            : "Window closed to the system tray.");
+        if (!quiet)
+            AppendLog(_recorder != null
+                ? "Window closed to the system tray; recording continues."
+                : "Window closed to the system tray.");
 
         if (!_trayTipShown)
         {

@@ -6,6 +6,9 @@
 ; Windows doesn't allow "/" in folder and shortcut names.
 #define AppFileName  "Ready RTSP Viewer-Recorder"
 #define AppExeName   "RtspRecorder.exe"
+#define AppUrl       "https://github.com/seenixh/ReadyRTSPViewerRecorder"
+; Held by every running copy of the app (App.xaml.cs, RunningMutexName).
+#define AppMutexName "RtspRecorder_AppRunning"
 #define StageDir     "stage"
 ; "1.1.0.0" -> "1.1.0" (taken from the published exe, i.e. <Version> in RtspRecorder.csproj)
 #define AppVersion   RemoveFileExt(GetVersionNumbersString(AddBackslash(SourcePath) + StageDir + "\" + AppExeName))
@@ -17,6 +20,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppName}
+AppPublisherURL={#AppUrl}
+AppSupportURL={#AppUrl}
+AppUpdatesURL={#AppUrl}/releases
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
@@ -33,8 +39,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 
-; Ask to close the app if it's running (the app holds this mutex; see App.xaml.cs).
-AppMutex=RtspRecorder_AppRunning
+; Closing the app if it's running: see AppClosed in [Code] (it works like AppMutex, but an update started
+; by the app itself waits for it to close, and reopens it afterwards).
 CloseApplications=yes
 RestartApplications=no
 
@@ -237,4 +243,76 @@ begin
   { FFmpeg missing and no winget to install it with: explain what to do instead. }
   if (CurStep = ssPostInstall) and FfmpegMissing and not WingetAvailable then
     ShowManualFfmpegHelp('FFmpeg was not found on this PC, and winget isn''t available to install it.');
+end;
+
+{ ---------------------------------------------------------------- the app running, and updates
+
+  The app updates itself by running this Setup with
+    /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATEAPP="<path of RtspRecorder.exe>"
+  and then closing. Setup waits for it to close, installs, and starts it again (also if the update failed, so
+  the old version carries on). }
+
+function RestartAppPath: String;
+begin
+  Result := ExpandConstant('{param:UPDATEAPP|}');
+  if (Result <> '') and (CompareText(ExtractFileName(Result), '{#AppExeName}') <> 0) then
+    Result := '';
+end;
+
+function AppRunning: Boolean;
+begin
+  Result := CheckForMutexes('{#AppMutexName}');
+end;
+
+{ Like AppMutex: while the app runs, ask to close it (OK) or stop (Cancel). Silent with /SUPPRESSMSGBOXES, it
+  stops without changing anything. An update started by the app first gives it up to 2 minutes to close. }
+function AppClosed(const RunningMessage: String): Boolean;
+var
+  Waited: Integer;
+begin
+  if RestartAppPath <> '' then
+  begin
+    Waited := 0;
+    while AppRunning and (Waited < 120000) do
+    begin
+      Sleep(250);
+      Waited := Waited + 250;
+    end;
+    if not AppRunning then
+      Log('The app has closed for the update.');
+  end;
+
+  Result := True;
+  while AppRunning do
+  begin
+    if SuppressibleMsgBox(FmtMessage(RunningMessage, ['{#AppName}']), mbError, MB_OKCANCEL, IDCANCEL) <> IDOK then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := AppClosed(SetupMessage(msgSetupAppRunningError));
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := AppClosed(SetupMessage(msgUninstallAppRunningError));
+end;
+
+procedure DeinitializeSetup;
+var
+  Path: String;
+  ErrorCode: Integer;
+begin
+  Path := RestartAppPath;
+  { Also when something else stopped the update (the app was started again meanwhile, it just comes forward). }
+  if (Path <> '') and FileExists(Path) then
+  begin
+    Log('Starting the app again: ' + Path);
+    ShellExec('', Path, '--after-update', ExtractFileDir(Path), SW_SHOWNORMAL, ewNoWait, ErrorCode);
+  end;
 end;

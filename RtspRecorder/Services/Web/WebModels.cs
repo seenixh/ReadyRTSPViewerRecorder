@@ -42,7 +42,8 @@ internal sealed record SessionFile(string Path, DateTime Started, DateTime? Ende
 
 internal sealed record WebStatus(
     string App, string Version, long Now, WebCamera Camera, WebRecording Recording, WebDisk Disk,
-    WebDetection Detection, WebRecordingSettings Settings, WebPrune Prune, WebViewer Viewer, long Changes);
+    WebDetection Detection, WebRecordingSettings Settings, WebPrune Prune, WebViewer Viewer, long Changes,
+    string Update, string Project);
 
 /// <summary>How far the viewer's skip buttons jump (seconds), as set in the desktop viewer.</summary>
 internal sealed record WebViewer(double Back, double Forward);
