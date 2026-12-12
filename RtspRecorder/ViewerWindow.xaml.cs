@@ -44,7 +44,7 @@ public partial class ViewerWindow : Window
         File,
     }
 
-    private readonly MainWindow _main;
+    private readonly IViewerHost _host;
     private readonly VlcMediaPlayer _player;
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _seekDebounce;
@@ -130,10 +130,19 @@ public partial class ViewerWindow : Window
     /// of the current recording (which replays on its own terms: it keeps up with the file being written).</summary>
     private readonly record struct RangeFile(RecordingFile File, DateTime Start, DateTime End, bool InRecording);
 
-    public ViewerWindow(MainWindow main)
+    internal ViewerWindow(IViewerHost main)
     {
         InitializeComponent();
-        _main = main;
+        _host = main;
+        Title = main.ViewerTitle;
+        if (main.IsRemote)
+        {
+            // The recordings are on another PC: no folder or file to open here.
+            OpenFolderButton.Visibility = Visibility.Collapsed;
+            OpenFileExternallyItem.Visibility = Visibility.Collapsed;
+            ShowFileInFolderItem.Visibility = Visibility.Collapsed;
+            NoFilesText.Text = "No recordings on the recording PC yet.";
+        }
 
         _player = new VlcMediaPlayer(main.LibVlc)
         {
@@ -196,8 +205,9 @@ public partial class ViewerWindow : Window
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _timer.Tick += (_, _) => OnTick();
 
-        _main.StreamStateChanged += OnStreamStateChanged;
-        _main.DetectionsChanged += OnDetectionsChanged;
+        _host.StreamStateChanged += OnStreamStateChanged;
+        _host.DetectionsChanged += OnDetectionsChanged;
+        _host.StatusMessage += ShowStatus;
         Marks.MarkClicked += JumpTo;
         Loaded += OnLoaded;
     }
@@ -217,6 +227,9 @@ public partial class ViewerWindow : Window
 
     internal bool IsFullscreen => _fullscreen;
 
+    /// <summary>A recording is being played (not the live picture).</summary>
+    internal bool IsWatchingRecording => _mode != Mode.Live;
+
     /// <summary>Switches to full screen (as soon as the window is up, if it isn't yet).</summary>
     internal void EnterFullscreen()
     {
@@ -226,10 +239,10 @@ public partial class ViewerWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        _main.Settings.ViewerVolume = (int)Math.Round(VolumeSlider.Value);
-        _main.Settings.ViewerMuted = MuteToggle.IsChecked == true;
-        _main.Settings.ViewerFilesOpen = _filesOpen;
-        _main.Settings.Save();
+        _host.Settings.ViewerVolume = (int)Math.Round(VolumeSlider.Value);
+        _host.Settings.ViewerMuted = MuteToggle.IsChecked == true;
+        _host.Settings.ViewerFilesOpen = _filesOpen;
+        _host.Settings.Save();
         base.OnClosing(e);
     }
 
@@ -239,9 +252,10 @@ public partial class ViewerWindow : Window
         _seekDebounce.Stop();
         _statusTimer.Stop();
         _hideControlsTimer.Stop();
-        _main.StreamStateChanged -= OnStreamStateChanged;
-        _main.DetectionsChanged -= OnDetectionsChanged;
-        _main.FolderFiles.CollectionChanged -= OnFolderFilesChanged;
+        _host.StreamStateChanged -= OnStreamStateChanged;
+        _host.DetectionsChanged -= OnDetectionsChanged;
+        _host.StatusMessage -= ShowStatus;
+        _host.FolderFiles.CollectionChanged -= OnFolderFilesChanged;
         FilesListBox.ItemsSource = null;
         LiveOverlay.Settings = null;
         _frameCts?.Cancel();
@@ -265,7 +279,7 @@ public partial class ViewerWindow : Window
             _queue = _queue.ContinueWith(_ =>
             {
                 try { action(); }
-                catch (Exception ex) { Dispatcher.InvokeAsync(() => _main.Log("Viewer: " + ex.Message)); }
+                catch (Exception ex) { Dispatcher.InvokeAsync(() => _host.Log("Viewer: " + ex.Message)); }
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             return _queue;
         }
@@ -341,15 +355,13 @@ public partial class ViewerWindow : Window
         _pauseWhenPlaying = false;
         _seekDebounce.Stop();
 
-        var url = _main.IsConnected ? _main.CurrentStreamUrl : null;
+        var url = _host.IsConnected ? _host.LiveLocation : null;
         if (url == null)
         {
             _liveActive = false;
             _livePlaying = false;
             StopMedia();
-            ShowPlaceholder(_main.CurrentRecordingFiles.Count > 0 || (_range != null && RangeFiles().Count > 0)
-                ? "Not connected. Click Connect to watch live, or use the timeline to replay the recording."
-                : "Not connected. Click Connect to watch the stream, or open Files to play a recording.");
+            ShowPlaceholder(_host.NotConnectedText(_host.CurrentRecordingFiles.Count > 0 || (_range != null && RangeFiles().Count > 0)));
             UpdateUi();
             return;
         }
@@ -357,9 +369,9 @@ public partial class ViewerWindow : Window
         _liveActive = true;
         _livePlaying = false;
         ShowPlaceholder("Connecting…");
-        int caching = _main.Settings.NetworkCachingMs;
-        bool forceTcp = _main.Transport == RtspTransport.Tcp; // see MainWindow.PlayPreview for why Auto doesn't force TCP
-        var libVlc = _main.LibVlc;
+        int caching = _host.Settings.NetworkCachingMs;
+        bool forceTcp = _host.Transport == RtspTransport.Tcp; // see MainWindow.PlayPreview for why Auto doesn't force TCP
+        var libVlc = _host.LibVlc;
         StartMedia(() =>
         {
             var media = new Media(libVlc, url, FromType.FromLocation);
@@ -381,7 +393,7 @@ public partial class ViewerWindow : Window
         UpdateUi();
 
         await Task.Delay(TimeSpan.FromSeconds(delay));
-        if (_mode == Mode.Live && _liveActive && generation == _generation && _main.IsConnected) GoLive();
+        if (_mode == Mode.Live && _liveActive && generation == _generation && _host.IsConnected) GoLive();
     }
 
     private void OnStreamStateChanged()
@@ -390,9 +402,12 @@ public partial class ViewerWindow : Window
         if (_mode == Mode.Live && _liveFrozenAt == null)
         {
             // Follow the main window's connection: Connect/Disconnect here or there.
-            if (_main.IsConnected != _liveActive) GoLive();
+            if (_host.IsConnected != _liveActive) GoLive();
+            // Still no live picture: why may have changed (the viewer app: can't reach the recording PC, password …).
+            else if (!_liveActive)
+                ShowPlaceholder(_host.NotConnectedText(_host.CurrentRecordingFiles.Count > 0 || (_range != null && RangeFiles().Count > 0)));
         }
-        else if (_mode == Mode.Replay && _replayFile != null && IndexOf(_main.CurrentRecordingFiles, _replayFile) < 0)
+        else if (_mode == Mode.Replay && _replayFile != null && IndexOf(_host.CurrentRecordingFiles, _replayFile) < 0)
         {
             // A new recording replaced the one being replayed.
             GoLive();
@@ -434,12 +449,12 @@ public partial class ViewerWindow : Window
     {
         var from = RangeWindow().Start;
         var list = new List<RangeFile>();
-        var session = _main.CurrentRecordingFiles;
+        var session = _host.CurrentRecordingFiles;
         var sessionPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in session)
         {
             sessionPaths.Add(f.Path);
-            var end = f.Ended ?? (f.IsActive ? DateTime.Now : LastWrite(f.Path) ?? f.Started);
+            var end = f.Ended ?? (f.IsActive ? DateTime.Now : _host.LastWrite(f) ?? f.Started);
             if (end > from) list.Add(new RangeFile(f, f.Started, end, InRecording: true));
         }
         foreach (var f in ScannedFiles())
@@ -448,12 +463,6 @@ public partial class ViewerWindow : Window
         }
         list.Sort((a, b) => a.Start.CompareTo(b.Start));
         return list;
-
-        static DateTime? LastWrite(string path)
-        {
-            try { return File.Exists(path) ? File.GetLastWriteTime(path) : null; }
-            catch { return null; }
-        }
     }
 
     /// <summary>
@@ -462,7 +471,7 @@ public partial class ViewerWindow : Window
     /// </summary>
     private List<RangeFile> ScannedFiles()
     {
-        var folder = _main.RecordingsFolder;
+        var folder = _host.RecordingsFolder;
         if (DateTime.Now - _scannedAt < RescanFolderEvery && string.Equals(folder, _scannedFolder, StringComparison.OrdinalIgnoreCase))
             return _scanned;
         _scannedAt = DateTime.Now;
@@ -471,27 +480,15 @@ public partial class ViewerWindow : Window
         // The same objects as before and as the recordings list, so a file keeps its place in the list and plays on.
         var known = new Dictionary<string, RecordingFile>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in _scanned) known.TryAdd(f.File.Path, f.File);
-        foreach (var f in _main.FolderFiles) known[f.Path] = f;
+        foreach (var f in _host.FolderFiles) known[f.Path] = f;
 
         var list = new List<RangeFile>();
-        try
+        foreach (var (path, start, lastWrite, size) in _host.ListRecordings())
         {
-            if (Directory.Exists(folder))
-            {
-                foreach (var info in new DirectoryInfo(folder).EnumerateFiles())
-                {
-                    if (!MainWindow.IsVideoFile(info.Name)) continue;
-                    var start = RecordingFile.TimeFromName(info.Name) ?? info.CreationTime;
-                    var end = info.LastWriteTime;
-                    if (end < start + TimeSpan.FromSeconds(1)) end = start + TimeSpan.FromSeconds(1);
-                    var file = known.TryGetValue(info.FullName, out var k) ? k : new RecordingFile(info.FullName, start) { Size = info.Length };
-                    list.Add(new RangeFile(file, ClockStart(file), end, InRecording: false));
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _main.Log($"Viewer: couldn't list {folder}: {ex.Message}");
+            var end = lastWrite;
+            if (end < start + TimeSpan.FromSeconds(1)) end = start + TimeSpan.FromSeconds(1);
+            var file = known.TryGetValue(path, out var k) ? k : new RecordingFile(path, start) { Size = size };
+            list.Add(new RangeFile(file, ClockStart(file), end, InRecording: false));
         }
         _scanned = list;
         return list;
@@ -500,12 +497,12 @@ public partial class ViewerWindow : Window
     /// <summary>Start and end of the current (or most recent) recording, in wall-clock time.</summary>
     private (DateTime Start, DateTime End)? RecordingTimeline()
     {
-        var files = _main.CurrentRecordingFiles;
+        var files = _host.CurrentRecordingFiles;
         if (files.Count == 0) return null;
 
         var start = files[0].Started;
         var last = files[^1];
-        var end = _main.IsRecording ? DateTime.Now : last.Ended ?? DateTime.Now;
+        var end = _host.IsRecording ? DateTime.Now : last.Ended ?? DateTime.Now;
         if (end <= start) end = start.AddSeconds(1);
         return (start, end);
     }
@@ -546,7 +543,7 @@ public partial class ViewerWindow : Window
         if (target < from) target = from;
         if (target > now) target = now;
 
-        if (_main.IsConnected && !stayBehindLive && now - target < LiveEdge)
+        if (_host.IsConnected && !stayBehindLive && now - target < LiveEdge)
         {
             if (_mode != Mode.Live || _liveFrozenAt != null || !_livePlaying) GoLive();
             return;
@@ -571,7 +568,7 @@ public partial class ViewerWindow : Window
 
         if (hit is not { } file)
         {
-            if (_mode != Mode.Live && _main.IsConnected && !stayBehindLive) GoLive();
+            if (_mode != Mode.Live && _host.IsConnected && !stayBehindLive) GoLive();
             else ShowStatus(files.Count == 0 ? $"Nothing was recorded in the {RangeName(_range)}." : "Nothing was recorded after this.");
             return;
         }
@@ -606,16 +603,16 @@ public partial class ViewerWindow : Window
         var timeline = RecordingTimeline();
         if (timeline is null)
         {
-            ShowStatus(_main.IsRecording ? "The recording is just starting…" : "Start recording to be able to rewind.");
+            ShowStatus(_host.IsRecording ? "The recording is just starting…" : "Start recording to be able to rewind.");
             return;
         }
 
         var (start, end) = timeline.Value;
         if (target < start) target = start;
 
-        if (_main.IsRecording && end - target < LiveEdge)
+        if (_host.IsRecording && end - target < LiveEdge)
         {
-            if (_main.IsConnected && !stayBehindLive)
+            if (_host.IsConnected && !stayBehindLive)
             {
                 GoLive();
                 return;
@@ -625,7 +622,7 @@ public partial class ViewerWindow : Window
         if (target > end) target = end;
 
         // Find the file that covers the target. Gaps (while the camera was reconnecting) jump to the next file.
-        var files = _main.CurrentRecordingFiles;
+        var files = _host.CurrentRecordingFiles;
         RecordingFile file = files[^1];
         foreach (var f in files)
         {
@@ -699,12 +696,12 @@ public partial class ViewerWindow : Window
             // A file that is still being written is reopened, because the player only knows the length it had
             // when it was opened.
             ShowPlaceholder("Loading the recording…");
-            var path = file.Path;
+            var (location, type) = _host.MediaFor(file);
             double seconds = offset.TotalSeconds;
-            var libVlc = _main.LibVlc;
+            var libVlc = _host.LibVlc;
             StartMedia(() =>
             {
-                var media = new Media(libVlc, path, FromType.FromPath);
+                var media = new Media(libVlc, location, type);
                 if (seconds > 0.05) media.AddOption(":start-time=" + seconds.ToString("0.###", CultureInfo.InvariantCulture));
                 return media;
             });
@@ -721,7 +718,7 @@ public partial class ViewerWindow : Window
         {
             _replayEnded = true;
             ShowPlaceholder($"Couldn't play {_replayFile.FileName}.");
-            _main.Log($"Viewer: couldn't play {_replayFile.Path}");
+            _host.Log($"Viewer: couldn't play {_replayFile.Path}");
             UpdateUi();
             return;
         }
@@ -737,7 +734,7 @@ public partial class ViewerWindow : Window
             else
             {
                 _replayEnded = true;
-                ShowPlaceholder(_main.IsConnected
+                ShowPlaceholder(_host.IsConnected
                     ? "That was the newest recording. Press Live to go back to the live stream."
                     : "That was the newest recording.");
                 UpdateUi();
@@ -745,13 +742,13 @@ public partial class ViewerWindow : Window
             return;
         }
 
-        var files = _main.CurrentRecordingFiles;
+        var files = _host.CurrentRecordingFiles;
         int index = IndexOf(files, _replayFile);
 
         if (index >= 0 && _replayFile.IsActive)
         {
             // Caught up with what's been written so far.
-            if (_main.IsConnected) GoLive();
+            if (_host.IsConnected) GoLive();
             else SeekInRecording(DateTime.Now - LiveEdge - TimeSpan.FromSeconds(2));
         }
         else if (index >= 0 && index + 1 < files.Count)
@@ -761,7 +758,7 @@ public partial class ViewerWindow : Window
         else
         {
             _replayEnded = true;
-            ShowPlaceholder(_main.IsConnected
+            ShowPlaceholder(_host.IsConnected
                 ? "End of the recording. Press Live to go back to the live stream."
                 : "End of the recording.");
             UpdateUi();
@@ -815,7 +812,7 @@ public partial class ViewerWindow : Window
                 // Carry on from the moment of the pause, out of the recording (now behind live).
                 var frozenAt = _liveFrozenAt.Value;
                 _liveFrozenAt = null;
-                if (_main.IsRecording && RecordingTimeline() != null) SeekInRecording(frozenAt);
+                if (_host.IsRecording && RecordingTimeline() != null) SeekInRecording(frozenAt);
                 else GoLive();
             }
         }
@@ -846,7 +843,7 @@ public partial class ViewerWindow : Window
             PlayFile(_replayFile, TimeSpan.Zero, Mode.File);
             return;
         }
-        var files = _main.CurrentRecordingFiles;
+        var files = _host.CurrentRecordingFiles;
         if (files.Count > 0) PlayFile(files[0], TimeSpan.Zero, Mode.Replay);
     }
 
@@ -856,7 +853,7 @@ public partial class ViewerWindow : Window
     {
         if (_mode == Mode.Live)
         {
-            if (_main.IsRecording && RecordingTimeline() != null)
+            if (_host.IsRecording && RecordingTimeline() != null)
             {
                 // Step through the recording, starting from the picture on screen (or as close to live as the
                 // recording allows).
@@ -914,21 +911,22 @@ public partial class ViewerWindow : Window
     {
         var file = _replayFile;
         if (file == null) return;
-        var ffmpeg = _main.FfmpegPath;
+        var ffmpeg = _host.FfmpegPath;
         if (ffmpeg == null)
         {
             _pendingFrameSteps = 0;
-            ShowStatus("Going back frame by frame needs FFmpeg (see the Settings tab).");
+            ShowStatus($"Going back frame by frame needs FFmpeg {_host.FfmpegHint}.");
             return;
         }
 
+        var input = _host.FfmpegInput(file);
         _frameStepRunning = true;
         var cts = new CancellationTokenSource();
         _frameCts = cts;
         try
         {
             float playerFps = _player.Fps;
-            double fps = await FrameGrabber.FrameRateAsync(ffmpeg, file.Path, cts.Token)
+            double fps = await FrameGrabber.FrameRateAsync(ffmpeg, input, cts.Token)
                          ?? (playerFps is > 1 and < 300 ? playerFps : 25);
             double frame = 1 / fps;
 
@@ -940,7 +938,7 @@ public partial class ViewerWindow : Window
                     if (_player.State == VLCState.Playing) _player.SetPause(true);
                 });
                 ShowStatus("Finding the frame…");
-                _stillSeconds = await FindShownFrameAsync(ffmpeg, file.Path, frame, cts.Token);
+                _stillSeconds = await FindShownFrameAsync(ffmpeg, input, frame, cts.Token);
                 if (_stillSeconds == null)
                 {
                     ShowStatus("Couldn't step back here.");
@@ -963,7 +961,7 @@ public partial class ViewerWindow : Window
                 }
 
                 // FFmpeg returns the first frame at or after the time asked for.
-                var grabbed = await FrameGrabber.GrabAsync(ffmpeg, file.Path, Math.Max(0, target - frame * 0.4), cts.Token);
+                var grabbed = await FrameGrabber.GrabAsync(ffmpeg, input, Math.Max(0, target - frame * 0.4), cts.Token);
                 if (cts.IsCancellationRequested || !ReferenceEquals(file, _replayFile)) break;
                 if (grabbed is not { } g || (step > 0 && g.Seconds <= current + frame * 0.1))
                 {
@@ -985,7 +983,7 @@ public partial class ViewerWindow : Window
         }
         catch (Exception ex)
         {
-            _main.Log("Viewer: frame step failed: " + ex.Message);
+            _host.Log("Viewer: frame step failed: " + ex.Message);
             ShowStatus("Couldn't show that frame.");
         }
         finally
@@ -1142,9 +1140,9 @@ public partial class ViewerWindow : Window
     {
         if (back || both) _backStep = step;
         if (!back || both) _forwardStep = step;
-        _main.Settings.ViewerBackSeconds = _backStep.TotalSeconds;
-        _main.Settings.ViewerForwardSeconds = _forwardStep.TotalSeconds;
-        _main.Settings.Save();
+        _host.Settings.ViewerBackSeconds = _backStep.TotalSeconds;
+        _host.Settings.ViewerForwardSeconds = _forwardStep.TotalSeconds;
+        _host.Settings.Save();
         UpdateStepUi();
         ShowStatus(both
             ? $"Back and forward now jump {LongStep(step)}."
@@ -1248,7 +1246,7 @@ public partial class ViewerWindow : Window
     private void SetRange(TimeSpan? range)
     {
         _range = range;
-        _main.ActivityRange = range;
+        _host.ActivityRange = range;
         _scannedAt = DateTime.MinValue; // a fresh look at the folder
         UpdateRangeUi();
         UpdateUi();
@@ -1277,7 +1275,7 @@ public partial class ViewerWindow : Window
         bool open = FilesToggle.IsChecked == true;
         if (open == _filesOpen) return;
         _filesOpen = open;
-        if (open && IsLoaded) _main.RefreshFolderFiles();
+        if (open && IsLoaded) _host.RefreshFolderFiles();
         UpdateFilesPanel();
         if (open && _replayFile != null) SelectInList(_replayFile);
     }
@@ -1286,9 +1284,9 @@ public partial class ViewerWindow : Window
 
     private void UpdateFilesPanel()
     {
-        FilesFolderText.Text = _main.RecordingsFolder;
-        FilesFolderText.ToolTip = _main.RecordingsFolder;
-        NoFilesText.Visibility = _main.FolderFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FilesFolderText.Text = _host.RecordingsFolder;
+        FilesFolderText.ToolTip = _host.RecordingsFolder;
+        NoFilesText.Visibility = _host.FolderFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         if (_fullscreen)
         {
@@ -1309,18 +1307,18 @@ public partial class ViewerWindow : Window
     }
 
     private void OnFolderFilesChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
-        NoFilesText.Visibility = _main.FolderFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoFilesText.Visibility = _host.FolderFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private void RefreshFiles_Click(object sender, RoutedEventArgs e)
     {
-        _main.RefreshFolderFiles();
+        _host.RefreshFolderFiles();
         UpdateFilesPanel();
         if (_replayFile != null) SelectInList(_replayFile);
     }
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        var folder = _main.RecordingsFolder;
+        var folder = _host.RecordingsFolder;
         if (!Directory.Exists(folder))
         {
             ShowStatus("The recordings folder doesn't exist yet.");
@@ -1355,7 +1353,7 @@ public partial class ViewerWindow : Window
     {
         // Only redraw if it's about what's on the timeline (the next tick does it anyway; this is just sooner).
         bool relevant = RangeShown || (_replayFile != null && string.Equals(_replayFile.Path, path, StringComparison.OrdinalIgnoreCase))
-                        || IndexOf(_main.CurrentRecordingFiles, new RecordingFile(path, DateTime.MinValue)) >= 0;
+                        || IndexOf(_host.CurrentRecordingFiles, new RecordingFile(path, DateTime.MinValue)) >= 0;
         if (relevant) UpdateDetectionMarks(Timeline());
     }
 
@@ -1372,13 +1370,12 @@ public partial class ViewerWindow : Window
             if (_replayFile != null) yield return (_replayFile, _replayBase);
             yield break;
         }
-        foreach (var f in _main.CurrentRecordingFiles) yield return (f, f.Started);
+        foreach (var f in _host.CurrentRecordingFiles) yield return (f, f.Started);
     }
 
     private void UpdateDetectionMarks((DateTime Start, DateTime End)? timeline)
     {
-        var settings = _main.DetectionSettings;
-        var detections = _main.Detections;
+        var detections = _host.Detections;
         var marks = new List<TimelineMark>();
         bool anyChecked = false, checking = false, notChecked = false, outdated = false;
         bool range = RangeShown;
@@ -1410,7 +1407,7 @@ public partial class ViewerWindow : Window
                 if (old) outdated = true;
                 foreach (var e in events)
                 {
-                    if (!settings.Shows(e.Category)) continue;
+                    if (!_host.Shows(e.Category)) continue;
                     var from = start + TimeSpan.FromSeconds(e.Start);
                     var to = start + TimeSpan.FromSeconds(e.End);
                     if (to < t.Start || from > t.End) continue;
@@ -1427,7 +1424,7 @@ public partial class ViewerWindow : Window
         if (toLoad.Count > 0) PreloadDetections(toLoad);
 
         // Header: what's on this timeline, and stepping between it.
-        var summary = DetectionStore.Summary(all, settings.Shows);
+        var summary = DetectionStore.Summary(all, _host.Shows);
         // A file checked by an older version of the detector keeps its marks, but can be checked again.
         bool fileNotChecked = !range && _mode == Mode.File && (notChecked || outdated) && !checking;
         DetectionSummaryText.Text = summary.Length > 0 ? summary + (checking || toLoad.Count > 0 ? " so far" : "")
@@ -1463,7 +1460,7 @@ public partial class ViewerWindow : Window
     {
         if (_preloading) return;
         _preloading = true;
-        var detections = _main.Detections;
+        var detections = _host.Detections;
         Task.Run(() =>
         {
             foreach (var path in paths) detections.EventsFor(path);
@@ -1531,21 +1528,21 @@ public partial class ViewerWindow : Window
         if (RangeShown)
         {
             // Newest first: those are usually the ones you want to see soonest.
-            var files = _rangeToCheck.Where(f => File.Exists(f.Path)).OrderByDescending(ClockStart).ToList();
-            foreach (var f in files) _main.ScanForDetections(f);
+            var files = _rangeToCheck.Where(_host.Exists).OrderByDescending(ClockStart).ToList();
+            foreach (var f in files) _host.ScanForDetections(f);
             ShowStatus(files.Count == 1 ? "Checking 1 recording for people and vehicles…"
                 : $"Checking {files.Count} recordings for people and vehicles…");
             UpdateDetectionMarks(Timeline());
             return;
         }
         if (_replayFile == null) return;
-        _main.ScanForDetections(_replayFile);
+        _host.ScanForDetections(_replayFile);
         ShowStatus("Looking for people and vehicles in this recording…");
     }
 
     private void ScanFileFromList_Click(object sender, RoutedEventArgs e)
     {
-        if (FilesListBox.SelectedItem is RecordingFile file) _main.ScanForDetections(file);
+        if (FilesListBox.SelectedItem is RecordingFile file) _host.ScanForDetections(file);
     }
 
     private void PlayFileHere_Click(object sender, RoutedEventArgs e)
@@ -1582,19 +1579,19 @@ public partial class ViewerWindow : Window
     /// </summary>
     private void PlayFromList(RecordingFile file, bool announce)
     {
-        if (!File.Exists(file.Path))
+        if (!_host.Exists(file))
         {
             ShowStatus("That recording no longer exists.");
-            _main.RefreshFolderFiles();
+            _host.RefreshFolderFiles();
             return;
         }
 
-        var session = _main.CurrentRecordingFiles;
+        var session = _host.CurrentRecordingFiles;
         int index = IndexOf(session, file);
         if (index >= 0)
         {
             var sessionFile = session[index];
-            if (sessionFile.IsActive && DateTime.Now - sessionFile.Started < LiveEdge + TimeSpan.FromSeconds(2) && _main.IsConnected)
+            if (sessionFile.IsActive && DateTime.Now - sessionFile.Started < LiveEdge + TimeSpan.FromSeconds(2) && _host.IsConnected)
                 GoLive(); // only a moment of it is on disk so far
             else
                 PlayFile(sessionFile, TimeSpan.Zero, Mode.Replay);
@@ -1613,7 +1610,7 @@ public partial class ViewerWindow : Window
     private RecordingFile? NextFolderFile(RecordingFile current)
     {
         var start = ClockStart(current);
-        var candidates = _main.FolderFiles.AsEnumerable();
+        var candidates = _host.FolderFiles.AsEnumerable();
         // The list holds the newest 500; a long period can reach further back.
         if (_range != null) candidates = candidates.Concat(ScannedFiles().Select(f => f.File));
         return candidates
@@ -1624,14 +1621,14 @@ public partial class ViewerWindow : Window
 
     private void SelectInList(RecordingFile file)
     {
-        var match = _main.FolderFiles.FirstOrDefault(f => string.Equals(f.Path, file.Path, StringComparison.OrdinalIgnoreCase));
+        var match = _host.FolderFiles.FirstOrDefault(f => string.Equals(f.Path, file.Path, StringComparison.OrdinalIgnoreCase));
         if (match == null) return;
         FilesListBox.SelectedItem = match;
         if (_filesOpen) FilesListBox.ScrollIntoView(match);
     }
 
     /// <summary>When a recording started: from its name (prefix_YYYY-MM-DD_HH-MM-SS.ext), else from the file.</summary>
-    private static DateTime ClockStart(RecordingFile file) => RecordingFile.TimeFromName(file.FileName) ?? file.Started;
+    private DateTime ClockStart(RecordingFile file) => _host.ClockStart(file);
 
     // ------------------------------------------------------------------ UI updates
 
@@ -1659,7 +1656,7 @@ public partial class ViewerWindow : Window
     private void UpdateUi()
     {
         var timeline = Timeline();
-        bool recording = _main.IsRecording;
+        bool recording = _host.IsRecording;
         bool range = RangeShown;
         bool rangeEmpty = range && RangeFiles().Count == 0;
 
@@ -1715,13 +1712,13 @@ public partial class ViewerWindow : Window
         else SetBadge("LIVE", _livePlaying ? "LiveBrush" : "IdleBadgeBrush");
 
         // Next-file countdown
-        if (_main.NextFileCountdown() is { } countdown)
+        if (_host.NextFileCountdown() is { } countdown)
         {
             NextFileBadge.Visibility = Visibility.Visible;
             NextFileText.Text = countdown.Remaining > TimeSpan.Zero
                 ? $"Next file in {Format.Duration(countdown.Remaining)}"
                 : "New file starting…";
-            MainWindow.ApplyCountdownStyle(NextFileBadge, [NextFileText, NextFileIcon], countdown.Progress,
+            CountdownStyle.Apply(NextFileBadge, [NextFileText, NextFileIcon], countdown.Progress,
                 ThemeBrush("TextFillColorSecondaryBrush"), ThemeBrush("CardStrokeColorDefaultBrush"));
         }
         else
@@ -1730,11 +1727,20 @@ public partial class ViewerWindow : Window
         }
 
         // Buttons
-        bool connected = _main.IsConnected;
-        ConnectText.Text = connected ? "Disconnect" : "Connect";
-        ConnectIcon.Text = connected ? "\uE71A" : "\uE768";
+        bool connected = _host.IsConnected;
+        if (_host.IsRemote)
+        {
+            // The viewer app: the recorder it watches, its password, and updates.
+            ConnectText.Text = "Connection";
+            ConnectIcon.Text = "\uE713";
+        }
+        else
+        {
+            ConnectText.Text = connected ? "Disconnect" : "Connect";
+            ConnectIcon.Text = connected ? "\uE71A" : "\uE768";
+        }
 
-        bool stopping = _main.IsStoppingRecording;
+        bool stopping = _host.IsStoppingRecording;
         RecordButton.IsEnabled = !stopping;
         RecordText.Text = stopping ? "Stopping…" : recording ? "Stop recording" : "Record";
         RecordDot.Visibility = recording ? Visibility.Collapsed : Visibility.Visible;
@@ -1753,7 +1759,7 @@ public partial class ViewerWindow : Window
         SnapshotButton.IsEnabled = PictureShowing;
 
         // The overlay on the live picture (recordings already have it drawn in).
-        var overlay = _main.Settings.Overlay;
+        var overlay = _host.Settings.Overlay;
         bool liveShowing = _mode == Mode.Live && (_livePlaying || _liveFrozenAt != null) && PictureShowing;
         LiveOverlay.ShowText = liveShowing && overlay.ShowOnLive;
         LiveOverlay.FixedTime = _liveFrozenAt;
@@ -1766,7 +1772,7 @@ public partial class ViewerWindow : Window
         if (_mode == Mode.Live)
         {
             if (_liveFrozenAt is { } frozen)
-                return _main.IsRecording
+                return _host.IsRecording
                     ? $"Paused at {frozen:HH:mm:ss}. Press Play to carry on from here."
                     : $"Paused at {frozen:HH:mm:ss}. Press Play to return to live.";
             if (_livePlaying) return DateTime.Now.ToString("HH:mm:ss");
@@ -1787,7 +1793,7 @@ public partial class ViewerWindow : Window
             text = position.ToString(clock);
             if (RecordingTimeline() is { } t)
             {
-                text += _main.IsRecording
+                text += _host.IsRecording
                     ? $"  ·  {Format.Duration(DateTime.Now - position)} behind live"
                     : $"  ·  {Format.Duration(position - t.Start)} into the recording";
             }
@@ -1884,7 +1890,7 @@ public partial class ViewerWindow : Window
             return;
         }
 
-        var folder = _main.SnapshotFolder;
+        var folder = _host.SnapshotFolder;
         try
         {
             Directory.CreateDirectory(folder);
@@ -1897,7 +1903,7 @@ public partial class ViewerWindow : Window
 
         // Name the picture after the moment it shows (useful when replaying).
         var when = CurrentPosition();
-        var baseName = $"{_main.FilePrefix}_snapshot_{when:yyyy-MM-dd_HH-mm-ss}";
+        var baseName = $"{_host.FilePrefix}_snapshot_{when:yyyy-MM-dd_HH-mm-ss}";
         var path = Path.Combine(folder, baseName + ".png");
         for (int i = 2; File.Exists(path); i++) path = Path.Combine(folder, $"{baseName}_{i}.png");
 
@@ -1910,7 +1916,7 @@ public partial class ViewerWindow : Window
                 encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(still));
                 using (var stream = File.Create(path)) encoder.Save(stream);
                 ShowStatus($"Snapshot saved: {Path.GetFileName(path)}");
-                _main.Log($"Snapshot saved: {path}");
+                _host.Log($"Snapshot saved: {path}");
             }
             catch (Exception ex)
             {
@@ -1925,7 +1931,7 @@ public partial class ViewerWindow : Window
             Dispatcher.InvokeAsync(() =>
             {
                 ShowStatus(ok ? $"Snapshot saved: {Path.GetFileName(path)}" : "Snapshot failed.");
-                _main.Log(ok ? $"Snapshot saved: {path}" : "Viewer: snapshot failed.");
+                _host.Log(ok ? $"Snapshot saved: {path}" : "Viewer: snapshot failed.");
             });
         });
     }
@@ -2071,7 +2077,7 @@ public partial class ViewerWindow : Window
             UndoClickPause(); // the first click of the double-click paused or played: put that back
             ToggleFullscreen();
         }
-        else if (e.ClickCount == 1 && _main.Settings.ViewerClickToPause)
+        else if (e.ClickCount == 1 && _host.Settings.ViewerClickToPause)
         {
             e.Handled = true;
             ClickPause();
@@ -2149,8 +2155,8 @@ public partial class ViewerWindow : Window
         bool shift = mods == ModifierKeys.Shift;
         bool handled = true;
 
-        if (Shortcut.Matches(_main.ViewerGesture, e)) Close();
-        else if (Shortcut.Matches(_main.FullscreenViewerGesture, e)) _main.OnFullscreenViewerShortcut();
+        if (Shortcut.Matches(_host.ViewerGesture, e)) Close();
+        else if (Shortcut.Matches(_host.FullscreenViewerGesture, e)) _host.OnFullscreenViewerShortcut();
         else if (key == Key.Space && none) TogglePause();
         else if (e.Key == Key.Left && mods == ModifierKeys.Control) JumpToEvent(next: false);
         else if (e.Key == Key.Right && mods == ModifierKeys.Control) JumpToEvent(next: true);
@@ -2160,7 +2166,7 @@ public partial class ViewerWindow : Window
         else if (e.Key == Key.OemPeriod && none) StepFrame(forward: true);
         else if ((e.Key == Key.End || e.Key == Key.L) && none) GoLiveIfConnected();
         else if (e.Key == Key.Home && none) GoToStart();
-        else if (e.Key == Key.R && mods == ModifierKeys.Control) _main.ToggleRecording();
+        else if (e.Key == Key.R && mods == ModifierKeys.Control) _host.ToggleRecording();
         else if (e.Key == Key.S && none) TakeSnapshot();
         else if (e.Key == Key.M && none) ToggleMute();
         else if (e.Key == Key.Up && none) ChangeVolume(+5);
@@ -2169,7 +2175,7 @@ public partial class ViewerWindow : Window
         else if (e.Key == Key.Escape && none)
         {
             if (_fullscreen) ToggleFullscreen();
-            else Close();
+            else if (!_host.IsRemote) Close(); // in the viewer app this window is the app
         }
         else handled = false;
 
@@ -2180,8 +2186,8 @@ public partial class ViewerWindow : Window
 
     private void GoLiveIfConnected()
     {
-        if (_main.IsConnected) GoLive();
-        else ShowStatus("Not connected. Click Connect to watch live.");
+        if (_host.IsConnected) GoLive();
+        else ShowStatus(_host.IsRemote ? "The live picture isn't available right now." : "Not connected. Click Connect to watch live.");
     }
 
     private void ToggleMute()
@@ -2211,9 +2217,9 @@ public partial class ViewerWindow : Window
         _seekDebounce.Start();
     }
 
-    private void ConnectButton_Click(object sender, RoutedEventArgs e) => _main.ToggleConnection();
+    private void ConnectButton_Click(object sender, RoutedEventArgs e) => _host.ToggleConnection();
 
-    private void RecordButton_Click(object sender, RoutedEventArgs e) => _main.ToggleRecording();
+    private void RecordButton_Click(object sender, RoutedEventArgs e) => _host.ToggleRecording();
 
     private void BackButton_Click(object sender, RoutedEventArgs e) => Step(-_backStep);
 

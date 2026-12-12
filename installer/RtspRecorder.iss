@@ -5,6 +5,13 @@
 #define AppName      "Ready RTSP Viewer/Recorder"
 ; Windows doesn't allow "/" in folder and shortcut names.
 #define AppFileName  "Ready RTSP Viewer-Recorder"
+; The "Viewer only" installation's name (shortcuts, Apps list).
+#define ViewerName   "Ready RTSP Viewer"
+; Put next to the app by a "Viewer only" installation; the app then starts as the viewer (ViewerApp.cs).
+#define ViewerMarker "viewer-only"
+; Only in the full installation: people and vehicle detection (ONNX Runtime, DirectML, the model) and the web
+; page (ASP.NET Core). About 108 MB the viewer doesn't need.
+#define FullOnlyFiles "Microsoft.AspNetCore.*,Microsoft.Extensions.*,Microsoft.ML.OnnxRuntime.dll,onnxruntime*,DirectML.dll,\Models"
 #define AppExeName   "RtspRecorder.exe"
 #define AppUrl       "https://github.com/seenixh/ReadyRTSPViewerRecorder"
 ; Held by every running copy of the app (App.xaml.cs, RunningMutexName).
@@ -48,7 +55,7 @@ OutputDir=Output
 OutputBaseFilename=ReadyRTSPViewerRecorder-{#AppVersion}-Setup
 SetupIconFile=..\RtspRecorder\Assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-UninstallDisplayName={#AppName}
+UninstallDisplayName={code:InstalledName}
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
@@ -59,11 +66,19 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startup"; Description: "Start {#AppName} when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "startup"; Description: "Start {#AppName} when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked; Check: IsFull
+Name: "viewerstartup"; Description: "Start {#ViewerName} when I sign in to Windows"; GroupDescription: "Startup:"; Flags: unchecked; Check: IsViewerOnly
 Name: "ffmpeg"; Description: "Install FFmpeg with winget (needed for recording; uses the internet)"; GroupDescription: "FFmpeg was not found on this PC:"; Check: OfferFfmpegInstall
 
 [Files]
-Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,DirectML.Debug.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,DirectML.Debug.dll,{#FullOnlyFiles}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\Microsoft.AspNetCore.*"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
+Source: "{#StageDir}\Microsoft.Extensions.*"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
+Source: "{#StageDir}\Microsoft.ML.OnnxRuntime.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
+Source: "{#StageDir}\onnxruntime*.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
+Source: "{#StageDir}\DirectML.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
+Source: "{#StageDir}\Models\*"; DestDir: "{app}\Models"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsFull
+Source: "{#ViewerMarker}"; DestDir: "{app}"; Flags: ignoreversion; Check: IsViewerOnly
 Source: "ThirdPartyNotices.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "licenses\*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -73,23 +88,154 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Type: files; Name: "{autoprograms}\RTSP Recorder.lnk"
 Type: files; Name: "{autodesktop}\RTSP Recorder.lnk"
 Type: files; Name: "{userstartup}\RTSP Recorder.lnk"
+; Changing between the full installation and Viewer only.
+Type: files; Name: "{app}\{#ViewerMarker}"; Check: IsFull
+Type: files; Name: "{autoprograms}\{#ViewerName}.lnk"; Check: IsFull
+Type: files; Name: "{autodesktop}\{#ViewerName}.lnk"; Check: IsFull
+Type: files; Name: "{userstartup}\{#ViewerName}.lnk"; Check: IsFull
+Type: files; Name: "{autoprograms}\{#AppFileName}.lnk"; Check: IsViewerOnly
+Type: files; Name: "{autodesktop}\{#AppFileName}.lnk"; Check: IsViewerOnly
+Type: files; Name: "{userstartup}\{#AppFileName}.lnk"; Check: IsViewerOnly
+Type: files; Name: "{app}\Microsoft.AspNetCore.*"; Check: IsViewerOnly
+Type: files; Name: "{app}\Microsoft.Extensions.*"; Check: IsViewerOnly
+Type: files; Name: "{app}\Microsoft.ML.OnnxRuntime.dll"; Check: IsViewerOnly
+Type: files; Name: "{app}\onnxruntime*"; Check: IsViewerOnly
+Type: files; Name: "{app}\DirectML.dll"; Check: IsViewerOnly
+Type: filesandordirs; Name: "{app}\Models"; Check: IsViewerOnly
 
 [Icons]
-Name: "{autoprograms}\{#AppFileName}"; Filename: "{app}\{#AppExeName}"
-Name: "{autodesktop}\{#AppFileName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
-Name: "{userstartup}\{#AppFileName}"; Filename: "{app}\{#AppExeName}"; Tasks: startup
+Name: "{autoprograms}\{#AppFileName}"; Filename: "{app}\{#AppExeName}"; Check: IsFull
+Name: "{autodesktop}\{#AppFileName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: IsFull
+Name: "{userstartup}\{#AppFileName}"; Filename: "{app}\{#AppExeName}"; Tasks: startup; Check: IsFull
+Name: "{autoprograms}\{#ViewerName}"; Filename: "{app}\{#AppExeName}"; Check: IsViewerOnly
+Name: "{autodesktop}\{#ViewerName}"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: IsViewerOnly
+Name: "{userstartup}\{#ViewerName}"; Filename: "{app}\{#AppExeName}"; Tasks: viewerstartup; Check: IsViewerOnly
 
 [Run]
 Filename: "{code:GetWingetExe}"; \
   Parameters: "install --id Gyan.FFmpeg -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"; \
   StatusMsg: "Installing FFmpeg with winget. This can take a minute or two..."; \
   Flags: runhidden waituntilterminated; Tasks: ffmpeg; AfterInstall: CheckFfmpegAfterInstall
-Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent; Check: IsFull
+Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#ViewerName}}"; Flags: nowait postinstall skipifsilent; Check: IsViewerOnly
 
 [Code]
 var
   FfmpegChecked: Boolean;
   FfmpegFound: Boolean;
+  TypePage: TWizardPage;
+  FullRadio, ViewerRadio: TNewRadioButton;
+  ViewerOnlyChoice: Boolean;
+
+{ ---------------------------------------------------------------- full installation or viewer only
+
+  Chosen on the "Installation type" page; Full unless this PC has Viewer only already. Silent installs:
+  /INSTALLTYPE=full or /INSTALLTYPE=viewer (without it, the same type as before). }
+
+const
+  InstallTypeKey = 'InstallType';
+
+function IsViewerOnly: Boolean;
+begin
+  Result := ViewerOnlyChoice;
+end;
+
+function IsFull: Boolean;
+begin
+  Result := not ViewerOnlyChoice;
+end;
+
+function InstalledName(Param: String): String;
+begin
+  if ViewerOnlyChoice then
+    Result := '{#ViewerName}'
+  else
+    Result := '{#AppName}';
+end;
+
+procedure SelectFull(Sender: TObject);
+begin
+  FullRadio.Checked := True;
+end;
+
+procedure SelectViewer(Sender: TObject);
+begin
+  ViewerRadio.Checked := True;
+end;
+
+{ A radio button with a bold caption and a wrapped description under it (clicking the text picks it too). }
+function AddChoice(const Caption, Description: String; Top: Integer; OnPick: TNotifyEvent; var Radio: TNewRadioButton): Integer;
+var
+  Text: TNewStaticText;
+begin
+  Radio := TNewRadioButton.Create(TypePage);
+  Radio.Parent := TypePage.Surface;
+  Radio.Left := 0;
+  Radio.Top := Top;
+  Radio.Width := TypePage.SurfaceWidth;
+  Radio.Height := ScaleY(20);
+  Radio.Caption := Caption;
+  Radio.Font.Style := [fsBold];
+
+  Text := TNewStaticText.Create(TypePage);
+  Text.Parent := TypePage.Surface;
+  Text.Left := ScaleX(20);
+  Text.Top := Radio.Top + Radio.Height + ScaleY(2);
+  Text.Width := TypePage.SurfaceWidth - ScaleX(20);
+  Text.AutoSize := False;
+  Text.WordWrap := True;
+  Text.Height := ScaleY(34);
+  Text.Caption := Description;
+  Text.OnClick := OnPick;
+  Result := Text.Top + Text.Height + ScaleY(14);
+end;
+
+procedure InitializeWizard;
+var
+  Choice: String;
+  Top: Integer;
+  Note: TNewStaticText;
+begin
+  Choice := Lowercase(ExpandConstant('{param:INSTALLTYPE|}'));
+  if (Choice <> 'viewer') and (Choice <> 'full') then
+    Choice := GetPreviousData(InstallTypeKey, 'full');
+  ViewerOnlyChoice := Choice = 'viewer';
+
+  TypePage := CreateCustomPage(wpWelcome, 'Installation type', 'What should be installed on this PC?');
+  Top := AddChoice('Full installation',
+    'Records your camera, finds people and vehicles, and includes the viewer and the web page. Install this on the PC that records.',
+    0, @SelectFull, FullRadio);
+  Top := AddChoice('Viewer only ({#ViewerName})',
+    'Watch the live picture and recordings from a PC that runs the full installation, over your home network. Nothing is recorded on this PC.',
+    Top, @SelectViewer, ViewerRadio);
+  FullRadio.Checked := not ViewerOnlyChoice;
+  ViewerRadio.Checked := ViewerOnlyChoice;
+
+  Note := TNewStaticText.Create(TypePage);
+  Note.Parent := TypePage.Surface;
+  Note.Left := 0;
+  Note.Top := Top + ScaleY(4);
+  Note.Width := TypePage.SurfaceWidth;
+  Note.AutoSize := False;
+  Note.WordWrap := True;
+  Note.Height := ScaleY(34);
+  Note.Caption := 'To watch from a phone or tablet, you don''t need to install anything: turn on the web page on the recording PC (Settings tab, Web access).';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  if CurPageID = TypePage.ID then
+    ViewerOnlyChoice := ViewerRadio.Checked;
+  Result := True;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  if ViewerOnlyChoice then
+    SetPreviousData(PreviousDataKey, InstallTypeKey, 'viewer')
+  else
+    SetPreviousData(PreviousDataKey, InstallTypeKey, 'full');
+end;
 
 { Expands %VARIABLE% references (PATH values in the registry often contain them). }
 function ExpandEnvVars(const S: String): String;
@@ -216,10 +362,11 @@ begin
   Result := not FfmpegFound;
 end;
 
-{ The FFmpeg task is only shown (ticked) when FFmpeg is missing and winget is there to install it. }
+{ The FFmpeg task is only shown (ticked) when FFmpeg is missing and winget is there to install it (the full
+  installation only: the viewer doesn't record). }
 function OfferFfmpegInstall: Boolean;
 begin
-  Result := FfmpegMissing and WingetAvailable;
+  Result := IsFull and FfmpegMissing and WingetAvailable;
 end;
 
 procedure ShowManualFfmpegHelp(const Intro: String);
@@ -241,7 +388,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   { FFmpeg missing and no winget to install it with: explain what to do instead. }
-  if (CurStep = ssPostInstall) and FfmpegMissing and not WingetAvailable then
+  if (CurStep = ssPostInstall) and IsFull and FfmpegMissing and not WingetAvailable then
     ShowManualFfmpegHelp('FFmpeg was not found on this PC, and winget isn''t available to install it.');
 end;
 

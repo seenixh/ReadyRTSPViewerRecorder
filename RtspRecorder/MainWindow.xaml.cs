@@ -79,7 +79,11 @@ public partial class MainWindow : Window
     private bool _exitRequested;      // a real exit (tray menu, Windows shutdown), not "close to tray"
     private bool _hiddenToTray;
     private bool _trayTipShown;
-    private bool _previewSuspended;   // preview paused while the window is hidden in the tray
+    private bool _previewSuspended;   // preview paused while nobody can see it (window in the tray or minimized)
+    private DispatcherTimer? _minimizedPause;
+
+    /// <summary>How long the window stays minimized before its preview stops (a quick look elsewhere doesn't reconnect).</summary>
+    private static readonly TimeSpan MinimizedPauseAfter = TimeSpan.FromSeconds(10);
     private bool _pruneRunning;
     private bool _settingCheckQuietly; // the app is changing a checkbox itself; don't treat it as the user's choice
     private DateTime? _lastPrune;
@@ -113,6 +117,7 @@ public partial class MainWindow : Window
         };
         TimestampFormatCombo.ItemsSource = TimestampOverlay.FormatExamples(DateTime.Now);
         OverlayTab.DataContext = _settings.Overlay;
+        OverlayEncoderCombo.DataContext = _settings.Overlay;   // in Settings > Performance
         PreviewOverlay.Settings = _settings.Overlay;
         _settings.Overlay.Changed += OnOverlayChanged;
 
@@ -433,7 +438,7 @@ public partial class MainWindow : Window
 
     private void PlayPreview(string url)
     {
-        if (_hiddenToTray)
+        if (_hiddenToTray || (WindowState == WindowState.Minimized && !PreviewSoundOn))
         {
             // Nobody can see it: start it when the window is shown again.
             _previewSuspended = true;
@@ -904,7 +909,7 @@ public partial class MainWindow : Window
                 NextSplitValue.Text = countdown.Remaining > TimeSpan.Zero
                     ? Format.Duration(countdown.Remaining)
                     : "starting…";
-                ApplyCountdownStyle(NextSplitBadge, [NextSplitValue], countdown.Progress,
+                CountdownStyle.Apply(NextSplitBadge, [NextSplitValue], countdown.Progress,
                     ThemeBrush("TextFillColorPrimaryBrush"), System.Windows.Media.Brushes.Transparent);
             }
             else
@@ -970,34 +975,8 @@ public partial class MainWindow : Window
         return (boundary - now, progress);
     }
 
-    private static readonly Brush CountdownYellow = Frozen(System.Windows.Media.Color.FromRgb(0xFF, 0xD3, 0x35));
-    private static readonly Brush CountdownRed = Frozen(System.Windows.Media.Color.FromRgb(0xE8, 0x11, 0x23));
-    private static readonly Brush CountdownDarkText = Frozen(System.Windows.Media.Color.FromRgb(0x1A, 0x1A, 0x1A));
-
-    private static Brush Frozen(System.Windows.Media.Color color)
-    {
-        var brush = new System.Windows.Media.SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
-    }
-
-    /// <summary>Colors the next-file countdown: yellow from 80 % through the file, red from 90 %.</summary>
-    internal static void ApplyCountdownStyle(System.Windows.Controls.Border badge, System.Windows.Controls.TextBlock[] texts,
-        double progress, Brush normalText, Brush normalBorder)
-    {
-        var (background, foreground, border) = progress switch
-        {
-            >= 0.9 => (CountdownRed, System.Windows.Media.Brushes.White, CountdownRed),
-            >= 0.8 => (CountdownYellow, CountdownDarkText, CountdownYellow),
-            _ => ((Brush)System.Windows.Media.Brushes.Transparent, normalText, normalBorder),
-        };
-        badge.Background = background;
-        badge.BorderBrush = border;
-        foreach (var text in texts) text.Foreground = foreground;
-    }
-
     private void ResetCountdownStyle() =>
-        ApplyCountdownStyle(NextSplitBadge, [NextSplitValue], 0, ThemeBrush("TextFillColorPrimaryBrush"),
+        CountdownStyle.Apply(NextSplitBadge, [NextSplitValue], 0, ThemeBrush("TextFillColorPrimaryBrush"),
             System.Windows.Media.Brushes.Transparent);
 
     private static string DescribeLength(TimeSpan t)
@@ -1746,14 +1725,7 @@ public partial class MainWindow : Window
         _hiddenToTray = true;
         if (quiet) _trayTipShown = true;
         Hide();
-        if (_previewWanted)
-        {
-            // Stop decoding a preview nobody can see; it restarts when the window is shown.
-            _previewSuspended = true;
-            _previewPlaying = false;
-            _previewGeneration++;
-            EnqueuePlayer(() => _player.Stop());
-        }
+        SuspendPreview();
         if (!quiet)
             AppendLog(_recorder != null
                 ? "Window closed to the system tray; recording continues."
@@ -1775,13 +1747,54 @@ public partial class MainWindow : Window
         {
             _hiddenToTray = false;
             Show();
-            if (_previewSuspended)
-            {
-                _previewSuspended = false;
-                if (_previewWanted && GetStreamUrl(out _) is { } url) PlayPreview(url);
-            }
+            ResumePreview();
         }
         WindowActivation.BringToFront(this);
+    }
+
+    /// <summary>Stops decoding a preview nobody can see; <see cref="ResumePreview"/> reconnects it.</summary>
+    private void SuspendPreview()
+    {
+        if (!_previewWanted || _previewSuspended) return;
+        _previewSuspended = true;
+        _previewPlaying = false;
+        _previewGeneration++;
+        EnqueuePlayer(() => _player.Stop());
+    }
+
+    /// <summary>Starts a suspended preview again once the window can be seen.</summary>
+    private void ResumePreview()
+    {
+        if (!_previewSuspended || _hiddenToTray || WindowState == WindowState.Minimized) return;
+        _previewSuspended = false;
+        if (_previewWanted && GetStreamUrl(out _) is { } url) PlayPreview(url);
+    }
+
+    /// <summary>The preview's sound can be heard (then it keeps playing while minimized: someone may be listening).</summary>
+    private bool PreviewSoundOn => MuteToggle.IsChecked != true && _viewer == null;
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState == WindowState.Minimized)
+        {
+            if (_minimizedPause == null)
+            {
+                _minimizedPause = new DispatcherTimer { Interval = MinimizedPauseAfter };
+                _minimizedPause.Tick += (_, _) =>
+                {
+                    _minimizedPause.Stop();
+                    if (WindowState == WindowState.Minimized && !PreviewSoundOn) SuspendPreview();
+                };
+            }
+            _minimizedPause.Stop();
+            _minimizedPause.Start();
+        }
+        else
+        {
+            _minimizedPause?.Stop();
+            ResumePreview();
+        }
     }
 
     private void ExitFromTray()

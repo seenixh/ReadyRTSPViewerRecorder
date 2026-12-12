@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
-using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Navigation;
 using System.Windows.Threading;
 using RtspRecorder.Services;
@@ -179,7 +177,7 @@ public partial class MainWindow
         if (_newerRelease != null && _settings.UpdateFailedVersion == _newerRelease.Version.ToString(3) &&
             DateTime.UtcNow - _settings.UpdateFailedUtc < TimeSpan.FromDays(1))
             return Waiting("tomorrow, as the last try didn't install", out waitingFor);
-        if (AnyWindowBlocked()) return Waiting("a message to be closed", out waitingFor);
+        if (UserActivity.AnyWindowBlocked()) return Waiting("a message to be closed", out waitingFor);
         if (_stopping || _pruneRunning || _webStarting) return Waiting("the app to finish what it's doing", out waitingFor);
 
         if (waited < TimeSpan.FromDays(7))
@@ -189,7 +187,7 @@ public partial class MainWindow
             if (_detections.IsScanning) return Waiting("the check of recordings to finish", out waitingFor);
         }
 
-        var idle = UserIdleTime();
+        var idle = UserActivity.IdleTime();
         if (_recorder != null)
         {
             if (idle < IdleBeforeInstall) return Waiting("the PC not to be in use for 10 minutes", out waitingFor);
@@ -210,24 +208,6 @@ public partial class MainWindow
     {
         waitingFor = reason;
         return false;
-    }
-
-    /// <summary>A message box or dialog is open (it disables the window it belongs to).</summary>
-    private static bool AnyWindowBlocked()
-    {
-        foreach (Window window in Application.Current.Windows)
-        {
-            var hwnd = new WindowInteropHelper(window).Handle;
-            if (hwnd != IntPtr.Zero && window.IsVisible && !IsWindowEnabled(hwnd)) return true;
-        }
-        return false;
-    }
-
-    private static TimeSpan UserIdleTime()
-    {
-        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
-        if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
-        return TimeSpan.FromMilliseconds(unchecked((uint)Environment.TickCount - info.dwTime));
     }
 
     // ------------------------------------------------------------------ installing
@@ -392,16 +372,4 @@ public partial class MainWindow
                 : "Automatic updates are off. Click Check now to look for a new version.";
         }
     }
-
-    // ------------------------------------------------------------------ Windows
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LASTINPUTINFO
-    {
-        public uint cbSize;
-        public uint dwTime;
-    }
-
-    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
-    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hWnd);
 }

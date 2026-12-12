@@ -24,9 +24,17 @@ public partial class App : Application
             ? testName
             : "RtspRecorder_AppRunning";
 
+    /// <summary>The viewer app (viewer-only installation), or null for the full app.</summary>
+    internal static ViewerApp? Viewer { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Viewer only: chosen in Setup (a marker file next to the app); --viewer is for trying it out. Its own
+        // settings, logs and running copy (before anything reads the settings folder).
+        bool viewerMode = ViewerApp.IsViewerInstall ||
+                          e.Args.Any(a => a.Equals("--viewer", StringComparison.OrdinalIgnoreCase));
+        if (viewerMode) AppSettings.UseViewerFolder();
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         _runningMutex = new Mutex(false, RunningMutexName);
 
@@ -52,7 +60,11 @@ public partial class App : Application
         var listener = new Thread(() =>
         {
             while (_showRequest.WaitOne())
-                Dispatcher.BeginInvoke(() => (MainWindow as MainWindow)?.ShowFromTray());
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (Viewer != null) Viewer.BringToFront();
+                    else (MainWindow as MainWindow)?.ShowFromTray();
+                });
         })
         {
             IsBackground = true,
@@ -69,6 +81,14 @@ public partial class App : Application
             MessageBox.Show("The video player (LibVLC) could not be loaded:\n\n" + ex.Message,
                 "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
+            return;
+        }
+
+        if (viewerMode)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            Viewer = new ViewerApp(this);
+            Viewer.Start(UpdateResume.Take());
             return;
         }
 
@@ -100,7 +120,7 @@ public partial class App : Application
     {
         AppLog.Write("Unhandled error: " + e.Exception);
         MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message,
-            "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Error);
+            Viewer != null ? "Ready RTSP Viewer" : "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }
 }

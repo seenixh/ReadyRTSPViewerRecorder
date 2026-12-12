@@ -20,31 +20,54 @@ internal sealed class WebAuth
     private static readonly TimeSpan LongestLockout = TimeSpan.FromMinutes(15);
 
     private readonly byte[] _key;
+    private readonly byte[] _mediaKey;  // media keys can't be used as cookies, or the other way round
     private readonly Dictionary<string, (int Failures, DateTime LockedUntil)> _attempts = [];
     private readonly HashSet<string> _signedOut = [];
 
-    public WebAuth(byte[] signingKey) => _key = signingKey;
+    public static readonly TimeSpan MediaKeyFor = TimeSpan.FromHours(12);
+
+    public WebAuth(byte[] signingKey)
+    {
+        _key = signingKey;
+        _mediaKey = HMACSHA256.HashData(signingKey, "rrvr media key"u8);
+    }
 
     // ------------------------------------------------------------------ cookies
 
-    public string NewToken(TimeSpan lifetime)
+    public string NewToken(TimeSpan lifetime) => Sign(_key, lifetime);
+
+    public bool IsValid(string? token) => Verify(_key, token) && !IsSignedOut(token!);
+
+    /// <summary>
+    /// A key for the media addresses (live picture, playback, download) that a video player can carry in the
+    /// address, as players can't send the sign-in cookie. Signed-in callers get one from /api/media-key.
+    /// </summary>
+    public string NewMediaKey() => Sign(_mediaKey, MediaKeyFor);
+
+    public bool IsValidMediaKey(string? token) => Verify(_mediaKey, token);
+
+    private static string Sign(byte[] key, TimeSpan lifetime)
     {
         var payload = new byte[24];
         BinaryPrimitives.WriteInt64BigEndian(payload, DateTimeOffset.UtcNow.Add(lifetime).ToUnixTimeSeconds());
         RandomNumberGenerator.Fill(payload.AsSpan(8));
-        return Base64Url(payload) + "." + Base64Url(HMACSHA256.HashData(_key, payload));
+        return Base64Url(payload) + "." + Base64Url(HMACSHA256.HashData(key, payload));
     }
 
-    public bool IsValid(string? token)
+    private bool IsSignedOut(string token)
+    {
+        lock (_signedOut) return _signedOut.Contains(token);
+    }
+
+    private static bool Verify(byte[] key, string? token)
     {
         if (string.IsNullOrEmpty(token) || token.Length > 200) return false;
         int dot = token.IndexOf('.');
         if (dot <= 0) return false;
         if (!TryBase64Url(token[..dot], out var payload) || payload.Length != 24) return false;
         if (!TryBase64Url(token[(dot + 1)..], out var signature)) return false;
-        if (!CryptographicOperations.FixedTimeEquals(signature, HMACSHA256.HashData(_key, payload))) return false;
-        if (DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadInt64BigEndian(payload)) < DateTimeOffset.UtcNow) return false;
-        lock (_signedOut) return !_signedOut.Contains(token);
+        if (!CryptographicOperations.FixedTimeEquals(signature, HMACSHA256.HashData(key, payload))) return false;
+        return DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadInt64BigEndian(payload)) >= DateTimeOffset.UtcNow;
     }
 
     /// <summary>Signing out: the cookie is deleted in the browser, and refused here until the app restarts.</summary>

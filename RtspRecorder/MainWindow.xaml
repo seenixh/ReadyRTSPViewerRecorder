@@ -408,14 +408,8 @@
                                     <TextBlock TextWrapping="Wrap" Text="Show it on the live picture (preview and viewer)" />
                                 </CheckBox>
                                 <TextBlock x:Name="OverlayHint" Style="{StaticResource Hint}" />
-
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Encoder for recordings with an overlay" />
-                                <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding EncoderIndex}">
-                                    <ComboBoxItem Content="Automatic (graphics card if possible)" />
-                                    <ComboBoxItem Content="Software (x264, uses more CPU)" />
-                                </ComboBox>
                                 <TextBlock Style="{StaticResource Hint}"
-                                           Text="Automatic uses the graphics card's video encoder (NVIDIA, Intel or AMD) when it works, and the CPU otherwise." />
+                                           Text="Which encoder adds it to recordings (graphics card or CPU) is chosen on the Settings tab, under Performance." />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>
@@ -463,13 +457,8 @@
                                     <ComboBoxItem Content="More marks: also unclear and distant ones" />
                                 </ComboBox>
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Run on" />
-                                <ComboBox x:Name="DetectDeviceCombo" HorizontalAlignment="Stretch" SelectionChanged="DetectionCombo_Changed">
-                                    <ComboBoxItem Content="Graphics card if possible (recommended)" />
-                                    <ComboBoxItem Content="CPU only" />
-                                </ComboBox>
                                 <TextBlock Style="{StaticResource Hint}"
-                                           Text="On the graphics card it looks at each picture in two halves, which finds smaller, more distant people. On the CPU it looks at whole pictures, fewer per second." />
+                                           Text="Whether it runs on the graphics card or the CPU is chosen on the Settings tab, under Performance." />
 
                                 <TextBlock Style="{StaticResource FieldLabel}" Text="Look closer at" />
                                 <Grid>
@@ -674,14 +663,41 @@
                                 </Grid>
                                 <TextBlock x:Name="FfmpegStatusText" Style="{StaticResource Hint}" />
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Preview buffer (milliseconds)" />
-                                <TextBox x:Name="CachingBox" Width="100" HorizontalAlignment="Left" />
-                                <TextBlock Style="{StaticResource Hint}"
-                                           Text="Lower = less delay, higher = smoother over a weak network. Applies the next time you connect. Recordings are not affected." />
+                                <!-- Performance: everything that changes how hard the PC works -->
+                                <Border x:Name="PerformanceSection" Margin="0,20,0,0" Padding="14,10,14,14" CornerRadius="8" BorderThickness="1"
+                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                    <StackPanel>
+                                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="Performance" />
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Recording saves the video exactly as the camera sends it (no re-encoding), so on its own it uses very little CPU. Finding people and vehicles, and adding the date/time or text to recordings, are the heavy work; these settings choose what does it." />
+
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Finding people and vehicles runs on" />
+                                        <ComboBox x:Name="DetectDeviceCombo" HorizontalAlignment="Stretch" SelectionChanged="DetectionCombo_Changed">
+                                            <ComboBoxItem Content="Graphics card if possible (recommended)" />
+                                            <ComboBoxItem Content="CPU only" />
+                                        </ComboBox>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="On the graphics card it looks at each picture in two halves, which finds smaller, more distant people. On the CPU it looks at whole pictures, fewer per second, and keeps the CPU busier." />
+
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Encoder for recordings with the date/time or text" />
+                                        <ComboBox x:Name="OverlayEncoderCombo" HorizontalAlignment="Stretch" SelectedIndex="{Binding EncoderIndex}">
+                                            <ComboBoxItem Content="Automatic (graphics card if possible)" />
+                                            <ComboBoxItem Content="Software (x264, uses more CPU)" />
+                                        </ComboBox>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Used only when the date/time or text is added to recordings (Overlay tab). Automatic uses the graphics card's video encoder (NVIDIA, Intel or AMD) when it works, and the CPU otherwise. Applies the next time recording starts." />
+
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Preview buffer (milliseconds)" />
+                                        <TextBox x:Name="CachingBox" Width="100" HorizontalAlignment="Left" />
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Lower = less delay, higher = smoother over a weak network. Applies the next time you connect. Recordings are not affected." />
+                                    </StackPanel>
+                                </Border>
 
                                 <TextBlock Style="{StaticResource FieldLabel}" Text="About recordings" />
                                 <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,0"
-                                           Text="Video is saved exactly as the camera sends it (no re-encoding), so recording uses very little CPU. The exception is when the date/time or text overlay is added to recordings: then the video is re-encoded. Recording opens its own connection to the camera, so it keeps going even if you disconnect the preview. If the camera drops off, recording reconnects on its own and continues in a new file." />
+                                           Text="Recording opens its own connection to the camera, so it keeps going even if you disconnect the preview. If the camera drops off, recording reconnects on its own and continues in a new file." />
 
                                 <TextBlock Style="{StaticResource FieldLabel}" Text="Settings and logs" />
                                 <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,0,0,0" />

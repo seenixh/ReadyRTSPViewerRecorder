@@ -3,38 +3,55 @@
 A Windows desktop app that shows a live RTSP stream (IP cameras, NVRs, encoders) and records it to disk,
 starting a new file at an interval you choose. A large DVR-style viewer replays any moment, and people,
 vehicles and animals that move are marked on its timeline, found on your own PC. A web page lets you watch
-and control it from a phone, tablet or another computer on your home network, and the app keeps itself up
-to date from this page's releases.
+and control it from a phone, tablet or another computer on your home network, the "Viewer only"
+installation (Ready RTSP Viewer) puts the full viewer on other PCs, and the app keeps itself up to date from
+this page's releases.
 
 **Download:** the installer is on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest).
 
 ## Screenshots
 
-The screenshots show a generated test picture in place of a camera.
+The camera pictures in the screenshots are AI-generated scenes (a back yard, a front yard and a city street),
+not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
-![The main window: the stream address, a live preview, the recording status and the Recording tab's settings](docs/main-window.png)
+![The main window: the stream address, a live preview of a front-door camera, the recording status and the Recording tab's settings](docs/main-window.jpg)
 
-![The viewer: a recording paused at a mark; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the recordings list shows what was found in each](docs/viewer.png)
+![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the recordings list shows what was found in each](docs/viewer.jpg)
 
-![The Detection tab: looking for people and vehicles while recording, which kinds to mark, and the sensitivity](docs/detection-tab.png)
+![The web page in a browser: a city-street recording paused at a mark, the timeline with the marks, and the Activity list](docs/web-page.jpg)
 
-![Choosing a close-up area: a box dragged over part of the picture, which detection also looks at in full detail](docs/close-up.png)
+![The Detection tab beside a city-street camera: looking for people and vehicles while recording, which kinds to mark, and the sensitivity](docs/detection-tab.jpg)
+
+![Choosing a close-up area: a box dragged over the far end of the street, which detection also looks at in full detail](docs/close-up.jpg)
+
+![Ready RTSP Viewer on another PC: the Connection window with the recording PC's address, the web page's password and the update settings](docs/viewer-app.png)
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.8.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.9.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
 
+- **Full installation or Viewer only.** Setup's first page asks which:
+  - **Full installation** records your camera, finds people and vehicles, and includes the viewer and the
+    web page. Install this on the PC that records. It's the default.
+  - **Viewer only (Ready RTSP Viewer)** watches the live picture and recordings of a PC that runs the full
+    installation, over your home network. Nothing is recorded on that PC, and it leaves out detection and the
+    web page (about 375 MB installed instead of 470 MB). See
+    [Ready RTSP Viewer](#ready-rtsp-viewer-viewer-only-on-another-pc).
+
+  To watch from a phone or tablet you don't need to install anything: use the
+  [web page](#web-page-watch-and-control-from-a-browser). Running Setup again offers the same choice again
+  (preselected), so you can change it later.
 - **Install for me only or for all users.** "Only for me" needs no admin rights and is the default.
-- **Shortcuts.** A Start-menu shortcut, plus optional desktop shortcut and "Start Ready RTSP Viewer/Recorder when I sign
-  in to Windows". Windows doesn't allow "/" in shortcut and folder names, so they're called "Ready RTSP
-  Viewer-Recorder".
+- **Shortcuts.** A Start-menu shortcut, plus optional desktop shortcut and "Start … when I sign in to
+  Windows". Windows doesn't allow "/" in shortcut and folder names, so the full installation's are called
+  "Ready RTSP Viewer-Recorder"; Viewer only's are called "Ready RTSP Viewer".
 - **Upgrading from "RTSP Recorder"** (the app's earlier name): Setup replaces the old shortcuts with the new
   ones and keeps your settings, recordings and install folder.
-- **FFmpeg.** If FFmpeg isn't found, a ticked option installs it with winget (needs internet). If that's not
-  possible, Setup explains how to install it yourself.
+- **FFmpeg** (full installation). If FFmpeg isn't found, a ticked option installs it with winget (needs
+  internet). If that's not possible, Setup explains how to install it yourself.
 - **Already running.** If Ready RTSP Viewer/Recorder is running, Setup and the uninstaller ask you to close it first.
 - **Uninstall** (Settings > Apps) removes the app but keeps your settings
   (`%AppData%\RtspRecorder`) and of course your recordings.
@@ -47,14 +64,17 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.8.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.9.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
   existing install in its folder. Add `/ALLUSERS`, in a PowerShell run as administrator, to install for all
   users in Program Files.
+- **Full installation or Viewer only:** add `/INSTALLTYPE=viewer` for Viewer only, or `/INSTALLTYPE=full`.
+  Without it, a new install is the full installation and an upgrade keeps the type it had.
 - Only the Start-menu shortcut is made. For the desktop shortcut and starting at sign-in, add
-  `'/MERGETASKS=desktopicon,startup'`. The single quotes are needed in PowerShell because of the comma.
+  `'/MERGETASKS=desktopicon,startup'` (Viewer only: `'/MERGETASKS=desktopicon,viewerstartup'`). The single
+  quotes are needed in PowerShell because of the comma.
 - If FFmpeg isn't found and winget is available, Setup installs FFmpeg with winget as part of the silent install. To
   skip that, add `!ffmpeg` to the tasks, for example `'/MERGETASKS=desktopicon,!ffmpeg'`.
 - The app isn't started afterwards.
@@ -92,13 +112,19 @@ From version 1.8.0 the app keeps itself up to date from the
   later. Setup's log is in `%AppData%\RtspRecorder\logs\update-<version>.txt`.
 - **Settings tab > Updates:** turn automatic updates off, **Check now**, or **Update now** to install a
   downloaded version straight away.
+- **Ready RTSP Viewer** (Viewer only) updates itself the same way. It installs when the PC hasn't been used for
+  10 minutes (straight away if the viewer is minimized) and it's showing the live picture rather than playing
+  a recording, then comes back as it was, full screen included. Its update settings are in the **Connection**
+  window, and its logs in `%AppData%\RtspRecorder\Viewer\logs`.
 - Updating itself needs the "Only for me" install (the default). If the app was installed for all users, or
   isn't installed by Setup, it only says on the Settings tab that a new version is available, with a button
   to the download page.
 
 ## Run it without installing
 
-Start `publish\RtspRecorder.exe`. To use it on another PC, copy the whole `publish` folder.
+Start `publish\RtspRecorder.exe`. To use it on another PC, copy the whole `publish` folder. To run a copy as
+[Ready RTSP Viewer](#ready-rtsp-viewer-viewer-only-on-another-pc), put a file named `viewer-only` (no
+extension) next to `RtspRecorder.exe`.
 
 Requirements:
 
@@ -159,8 +185,8 @@ While recording, **Next file in** on the recording card counts down to the next 
   - If both are in exactly the same spot, the date and time go above the text.
 - **Add it to recordings:** FFmpeg draws it into the video. That means re-encoding instead of copying. In
   **Automatic**, the encoder is the graphics card's (NVIDIA NVENC, Intel Quick Sync or AMD AMF) when one
-  works, otherwise x264 on the CPU. Files come out at about the camera's own bitrate. Changes take effect
-  the next time you start recording.
+  works, otherwise x264 on the CPU; it's chosen on the Settings tab under **Performance**. Files come out at
+  about the camera's own bitrate. Changes take effect the next time you start recording.
 - **Show it on the live picture:** the preview and the viewer's live view show it where recordings will
   have it, so you can arrange it before recording. Hover over it on the preview to see the frame you can
   drag.
@@ -183,7 +209,8 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
 - **Live:** the recording is checked as it's written, so marks appear a few seconds after someone moves.
 - **On the graphics card** (any DirectX 12 card: Intel, NVIDIA or AMD), each picture is looked at in two
   halves, which finds smaller, more distant people. Without one, the CPU looks at whole pictures, fewer per
-  second, and may miss distant people.
+  second, and may miss distant people. Which one it uses is chosen on the Settings tab under
+  **Performance**.
 - **Sensitivity:** *Fewer marks* (only clear sightings), *Normal*, or *More marks* (also unclear, distant
   ones).
 - **Look closer at part of the picture:** on the Detection tab, **Choose area…** shows a picture from your
@@ -195,7 +222,8 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
   checked from then on; **Remove** goes back to looking at the whole picture the usual way only.
 - **Older recordings:** **Check older recordings** goes through every recording in the folder that hasn't been
   checked, newest first, about 8 times faster than real time on a graphics card. To check just one, right-click
-  it in the Files tab or the viewer's list and choose **Find people and vehicles**.
+  it in the Files tab or the viewer's list and choose **Find people and vehicles**. These checks run at low
+  priority, so the PC stays responsive and recording always comes first.
 - **Checked by an earlier version:** recordings checked by an earlier version of the detector keep their
   marks. They show "(older check)" in the lists, the viewer offers **Check again**, and **Check older
   recordings** includes them. Checking again uses the current rules: since 1.3.1 vehicles are marked only
@@ -235,6 +263,16 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
 - **Click the picture to pause and play** (on by default): a click on the viewer's picture pauses or plays.
   Turn it off if you'd rather a click did nothing. Double-clicking still switches full screen either way.
 - **Web access:** see [Web page](#web-page-watch-and-control-from-a-browser).
+- **Performance:** the settings that change how hard the PC works, in one place. Recording on its own copies
+  the camera's video and uses very little CPU; the heavy work is finding people and vehicles, and adding the
+  date/time or text to recordings.
+  - **Finding people and vehicles runs on:** *Graphics card if possible* (recommended; it looks closer and
+    finds more distant people) or *CPU only*. See [Detection tab](#detection-tab-people-and-vehicles-on-the-timeline).
+  - **Encoder for recordings with the date/time or text:** *Automatic* (the graphics card's video encoder
+    when it works, otherwise the CPU) or *Software* (x264 on the CPU). Used only when the overlay is added to
+    recordings, from the next recording.
+  - **Preview buffer:** how many milliseconds of video the preview and the viewer's live picture keep in
+    hand. Lower means less delay, higher is smoother over a weak network. Recordings aren't affected.
 - **Updates:** see [Updates](#updates). **About** shows the version and a link to this page on GitHub.
 
 ## Web page (watch and control from a browser)
@@ -288,6 +326,40 @@ Keeping it safe:
   internet.
 - Sign-ins, wrong passwords, downloads, and recording or settings changes made from the page are written to
   the **Log** tab with the address they came from.
+
+## Ready RTSP Viewer (viewer only, on another PC)
+
+The "Viewer only" installation is the app's viewer on its own, for another PC in the house: it shows the
+live picture and the recordings of the PC that records, through that PC's
+[web page](#web-page-watch-and-control-from-a-browser). Nothing is recorded or stored on the viewer's PC.
+
+1. On the PC that records, turn the web page on (**Settings** tab, **Web access**: a password, then tick
+   **Watch and control the app from a web browser**).
+2. On the other PC, run Setup and choose **Viewer only (Ready RTSP Viewer)**.
+3. The first time it starts, the **Connection** window asks for the recording PC's address (as shown under
+   **Web access** on that PC, for example `192.168.1.50:8080`) and the web page's password. **Find** looks for
+   it on the home network. **Remember the password** keeps it encrypted for your Windows account, so the
+   viewer connects by itself next time.
+
+It's the same viewer as on the recording PC (see [Viewer](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen)):
+live picture in its original quality (H.265 included), the timeline and activity bar with the people and
+vehicle marks, the recordings list, playing any recording, jumping, frame by frame, full screen, sound,
+**Record** and **Stop**, and checking recordings for people and vehicles. The differences:
+
+- **Connection** (bottom left) changes the recording PC or its password, and has the update settings and the
+  version. Closing the viewer closes the app.
+- The recordings stay on the recording PC: there's no folder to open, and **Open in the default player** and
+  **Show in folder** aren't there. Snapshots are saved in `Pictures\Ready RTSP Viewer` on the viewer's PC.
+- Stepping back one picture at a time needs FFmpeg on the viewer's PC too (`winget install Gyan.FFmpeg`);
+  everything else works without it.
+- The settings (camera, recording, detection, overlay) are changed on the recording PC.
+- If the recording PC is off or out of reach, the viewer says so and reconnects by itself when it's back. If
+  its password was changed, click **Connection** and type the new one.
+- On the recording PC, the viewer counts as someone watching (that PC waits with installing updates), and its
+  **Log** tab names it "the viewer app".
+
+Away from home, use a VPN such as [Tailscale](https://tailscale.com) on both PCs and type the recording PC's
+Tailscale address in the Connection window.
 
 ## Viewer (Ctrl+Shift+V, or Ctrl+Shift+F for full screen)
 
@@ -369,6 +441,10 @@ and works like a DVR for the current recording:
 - **Recording is independent of the preview.** It uses its own connection to the camera and keeps running if
   you disconnect the preview. Some cameras limit how many connections they accept, so if one fails, check the
   camera's limit.
+- **Rests when nobody's looking.** While the window is in the tray, or once it has been minimized for
+  10 seconds, the preview disconnects from the camera, and it reconnects when you open the window again. If
+  the preview's sound is on, a minimized window keeps playing so you can still listen. Recording, detection
+  and the web page aren't affected.
 - **Auto-reconnect.** If the camera drops off, both the preview and the recording retry, waiting 2 s, then
   4 s, and so on up to 30 s between attempts. Recording continues in a new file.
 - **Readable errors.** When the camera can't be reached, the panel says why, for example a wrong password

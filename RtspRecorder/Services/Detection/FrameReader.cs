@@ -78,10 +78,11 @@ public static partial class FrameReader
     /// Frames of <paramref name="file"/> from <paramref name="start"/> seconds on, <paramref name="fps"/> per second,
     /// scaled to <paramref name="width"/> x <paramref name="height"/>, plus the <paramref name="closeUp"/> if given.
     /// For a file still being recorded this reads up to what has been written so far (the half-written end is
-    /// skipped; read again from where this left off later).
+    /// skipped; read again from where this left off later). <paramref name="lowPriority"/> runs FFmpeg below normal
+    /// priority, so it only uses what the rest of the PC leaves over.
     /// </summary>
     public static async IAsyncEnumerable<Frame> ReadAsync(string ffmpeg, string file, int width, int height,
-        double fps, double start, CloseUp? closeUp, [EnumeratorCancellation] CancellationToken ct)
+        double fps, double start, CloseUp? closeUp, bool lowPriority, [EnumeratorCancellation] CancellationToken ct)
     {
         string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -113,6 +114,11 @@ public static partial class FrameReader
         var psi = Start(ffmpeg, args);
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("FFmpeg didn't start.");
         ChildProcessJob.TryAdd(process);
+        if (lowPriority)
+        {
+            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; }
+            catch { /* already finished, or not allowed: it just runs at normal priority */ }
+        }
         using var kill = ct.Register(() => Kill(process));
         _ = process.StandardError.ReadToEndAsync(CancellationToken.None);
 

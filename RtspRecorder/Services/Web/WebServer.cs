@@ -22,7 +22,7 @@ internal sealed class WebServer : IAsyncDisposable
     private const string RequestedWithHeader = "X-Requested-With";
     private const string RequestedWithValue = "rrvr";
 
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    internal static JsonSerializerOptions Json => WebJson.Options;
 
     private readonly IWebApp _app;
     private readonly WebAuth _auth;
@@ -175,7 +175,10 @@ internal sealed class WebServer : IAsyncDisposable
         {
             headers.CacheControl = "no-store";
             bool open = path is "/api/session" or "/api/login";
-            if (!open && !_auth.IsValid(context.Request.Cookies[WebAuth.CookieName]))
+            // Video players (the viewer app) can't send the cookie: the media addresses also take a media key.
+            bool mediaKey = IsMediaPath(path) && HttpMethods.IsGet(context.Request.Method) &&
+                            _auth.IsValidMediaKey(context.Request.Query["k"]);
+            if (!open && !mediaKey && !_auth.IsValid(context.Request.Cookies[WebAuth.CookieName]))
             {
                 await WriteErrorAsync(context, StatusCodes.Status401Unauthorized, "Please sign in.").ConfigureAwait(false);
                 return;
@@ -189,7 +192,7 @@ internal sealed class WebServer : IAsyncDisposable
                 return;
             }
         }
-        if (path is not ("/api/live.mp4" or "/api/live.mjpg" or "/api/play.mp4" or "/api/download"))
+        if (!IsMediaPath(path))
         {
             await next(context).ConfigureAwait(false);
             return;
@@ -207,6 +210,9 @@ internal sealed class WebServer : IAsyncDisposable
         }
     }
 
+    private static bool IsMediaPath(string path) =>
+        path is "/api/live.mp4" or "/api/live.mjpg" or "/api/play.mp4" or "/api/download";
+
     private void MapRoutes(WebApplication web)
     {
         web.MapGet("/api/session", (RequestDelegate)(context => WriteJsonAsync(context, new
@@ -223,6 +229,11 @@ internal sealed class WebServer : IAsyncDisposable
             return WriteJsonAsync(context, new { ok = true });
         }));
 
+        web.MapGet("/api/media-key", (RequestDelegate)(context => WriteJsonAsync(context, new
+        {
+            key = _auth.NewMediaKey(),
+            seconds = (int)WebAuth.MediaKeyFor.TotalSeconds,
+        })));
         web.MapGet("/api/status", (RequestDelegate)(async context =>
             await WriteJsonAsync(context, await _app.StatusAsync().ConfigureAwait(false)).ConfigureAwait(false)));
         web.MapGet("/api/recordings", (RequestDelegate)RecordingsAsync);
@@ -309,11 +320,16 @@ internal sealed class WebServer : IAsyncDisposable
             IsEssential = true,
             Expires = remember ? DateTimeOffset.UtcNow.Add(WebAuth.RememberFor) : null,
         });
-        _app.Log($"Web: signed in from {address}.");
+        _app.Log(context.Request.Headers.UserAgent.ToString().StartsWith(WebJson.ViewerAppAgent, StringComparison.Ordinal)
+            ? $"Web: the viewer app signed in from {address}."
+            : $"Web: signed in from {address}.");
         await WriteJsonAsync(context, new { ok = true }).ConfigureAwait(false);
     }
 
-    private static string Who(HttpContext context) => "the web page at " + (context.Connection.RemoteIpAddress?.ToString() ?? "?");
+    private static string Who(HttpContext context) =>
+        (context.Request.Headers.UserAgent.ToString().StartsWith(WebJson.ViewerAppAgent, StringComparison.Ordinal) ? "the viewer app at " : "the web page at ") +
+        (context.Connection.RemoteIpAddress?.ToString() ?? "?");
+
 
     // ------------------------------------------------------------------ recordings and their marks
 

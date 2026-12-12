@@ -19,10 +19,20 @@ public sealed class AppSettings
     /// %AppData%\RtspRecorder, unless the RTSPRECORDER_SETTINGS_DIR environment variable points elsewhere
     /// (handy for running separately configured copies, e.g. one per camera).
     /// </summary>
-    public static string SettingsFolder { get; } =
+    public static string SettingsFolder => _settingsFolder ??= DefaultFolder();
+
+    private static string? _settingsFolder;
+
+    private static string DefaultFolder() =>
         Environment.GetEnvironmentVariable("RTSPRECORDER_SETTINGS_DIR") is { Length: > 0 } custom
             ? custom
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RtspRecorder");
+
+    /// <summary>
+    /// The viewer app (viewer-only install) keeps its own settings and logs in a Viewer subfolder. Called at
+    /// start-up, before anything reads the settings.
+    /// </summary>
+    public static void UseViewerFolder() => _settingsFolder = Path.Combine(DefaultFolder(), "Viewer");
 
     private static string SettingsFile => Path.Combine(SettingsFolder, "settings.json");
 
@@ -86,6 +96,9 @@ public sealed class AppSettings
     // --- Watching and controlling the app from a web browser ---
     public WebAccessSettings Web { get; set; } = new();
 
+    // --- The viewer app: the recorder it watches ---
+    public RemoteViewerSettings Remote { get; set; } = new();
+
     // --- Updates from GitHub ---
     public bool AutoUpdate { get; set; } = true;
     /// <summary>A version whose update didn't install, and when: it's tried again a day later.</summary>
@@ -123,6 +136,7 @@ public sealed class AppSettings
                 settings.Overlay ??= new OverlaySettings();
                 settings.Detection ??= new DetectionSettings();
                 settings.Web ??= new WebAccessSettings();
+                settings.Remote ??= new RemoteViewerSettings();
                 settings.Detection.Sensitivity = Math.Clamp(settings.Detection.Sensitivity, 0, 2);
                 settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
                 settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);
@@ -156,14 +170,14 @@ public sealed class AppSettings
     public static double ClampStep(double seconds) =>
         double.IsFinite(seconds) ? Math.Clamp(Math.Round(seconds), 1, 86_400) : 10;
 
-    private static string? Protect(string? value)
+    internal static string? Protect(string? value)
     {
         if (string.IsNullOrEmpty(value)) return null;
         var bytes = ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser);
         return Convert.ToBase64String(bytes);
     }
 
-    private static string? Unprotect(string? value)
+    internal static string? Unprotect(string? value)
     {
         if (string.IsNullOrEmpty(value)) return null;
         try
@@ -175,5 +189,23 @@ public sealed class AppSettings
         {
             return null;
         }
+    }
+}
+
+/// <summary>The viewer app's connection to a PC running the full app (its web page), with the password encrypted.</summary>
+public sealed class RemoteViewerSettings
+{
+    /// <summary>"192.168.1.20:8080", "my-pc:8080" or a full http:// address.</summary>
+    public string Address { get; set; } = "";
+    public string? ProtectedPassword { get; set; }
+
+    /// <summary>Where the viewer window was: "left,top,width,height[,max]".</summary>
+    public string? Window { get; set; }
+
+    [JsonIgnore]
+    public string Password
+    {
+        get => AppSettings.Unprotect(ProtectedPassword) ?? "";
+        set => ProtectedPassword = string.IsNullOrEmpty(value) ? null : AppSettings.Protect(value);
     }
 }

@@ -103,7 +103,7 @@
                         <Button Style="{StaticResource PanelButton}" Click="RefreshFiles_Click" ToolTip="Refresh the list">
                             <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE72C;" />
                         </Button>
-                        <Button Style="{StaticResource PanelButton}" Click="OpenFolder_Click" ToolTip="Open the folder in File Explorer">
+                        <Button x:Name="OpenFolderButton" Style="{StaticResource PanelButton}" Click="OpenFolder_Click" ToolTip="Open the folder in File Explorer">
                             <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE838;" />
                         </Button>
                         <Button Style="{StaticResource PanelButton}" Click="CloseFiles_Click" ToolTip="Close the list">
@@ -138,8 +138,8 @@
                     <ListBox.ContextMenu>
                         <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
                             <MenuItem Header="Play here" FontWeight="SemiBold" Click="PlayFileHere_Click" />
-                            <MenuItem Header="Open in the default player" Click="OpenFileExternally_Click" />
-                            <MenuItem Header="Show in folder" Click="ShowFileInFolder_Click" />
+                            <MenuItem x:Name="OpenFileExternallyItem" Header="Open in the default player" Click="OpenFileExternally_Click" />
+                            <MenuItem x:Name="ShowFileInFolderItem" Header="Show in folder" Click="ShowFileInFolder_Click" />
                             <MenuItem Header="Find people and vehicles" Click="ScanFileFromList_Click" />
                         </ContextMenu>
                     </ListBox.ContextMenu>

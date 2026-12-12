@@ -6,7 +6,7 @@ namespace RtspRecorder.Services.Detection;
 /// (<see cref="DetectionStore"/>). Everything runs on this PC.
 /// Events are raised on background threads.
 /// </summary>
-public sealed class DetectionService : IDisposable
+public sealed class DetectionService : IDisposable, IDetectionView
 {
     /// <summary>How often a file that's being recorded is read again for what's new.</summary>
     private static readonly TimeSpan ChunkDelay = TimeSpan.FromSeconds(3);
@@ -268,14 +268,17 @@ public sealed class DetectionService : IDisposable
                 // A file being recorded is read in chunks: everything written since the last chunk.
                 bool recordingBefore = work.Live && stillRecording();
                 int frames = 0;
-                await foreach (var frame in FrameReader.ReadAsync(ffmpeg, path, frameWidth, frameHeight, fps, next, closeUp, ct).ConfigureAwait(false))
+                // Checking recordings afterwards (older ones, or ones picked in a list or on the web page) runs at low
+                // priority so it never slows down recording, the viewer or other programs; following the recording
+                // being made stays at normal priority so its marks keep up.
+                await foreach (var frame in FrameReader.ReadAsync(ffmpeg, path, frameWidth, frameHeight, fps, next, closeUp, lowPriority: !work.Live, ct).ConfigureAwait(false))
                 {
-                    var found = detector.Detect(frame.Pixels, frame.Width, frame.Height, halves, minScore);
+                    var found = DetectAt(detector, !work.Live, frame.Pixels, frame.Width, frame.Height, halves, minScore);
                     meter.Push(frame.Pixels, frame.Width, frame.Height);
                     found = found.Select(d => d with { Motion = meter.MotionIn(d.Box) }).ToList();
                     if (closeUp != null && frame.CloseUpPixels is { } near)
                     {
-                        var close = detector.Detect(near, closeUp.OutWidth, closeUp.OutHeight, halves: false, minScore);
+                        var close = DetectAt(detector, !work.Live, near, closeUp.OutWidth, closeUp.OutHeight, halves: false, minScore);
                         closeUpMeter!.Push(near, closeUp.OutWidth, closeUp.OutHeight);
                         close = close.Select(d => d with { Motion = closeUpMeter.MotionIn(d.Box) }).ToList();
                         found = ObjectDetector.WithCloseUp(found, close, closeUpArea!.Value);
@@ -337,6 +340,19 @@ public sealed class DetectionService : IDisposable
         var data = new DetectionFile { Complete = complete, Events = events };
         DetectionStore.Save(work.Path, data);
         lock (_lock) _saved[work.Path] = data;
+    }
+
+    /// <summary>Runs the model on this thread, below normal priority for <paramref name="lowPriority"/> work.</summary>
+    private static List<Detection> DetectAt(ObjectDetector detector, bool lowPriority, byte[] pixels, int width, int height,
+        bool halves, float minScore)
+    {
+        if (!lowPriority) return detector.Detect(pixels, width, height, halves, minScore);
+        // A thread-pool thread: lowered for this call only, and put back before it goes back to the pool.
+        var thread = Thread.CurrentThread;
+        var before = thread.Priority;
+        thread.Priority = ThreadPriority.BelowNormal;
+        try { return detector.Detect(pixels, width, height, halves, minScore); }
+        finally { thread.Priority = before; }
     }
 
     private Task<ObjectDetector?> LoadDetectorAsync()

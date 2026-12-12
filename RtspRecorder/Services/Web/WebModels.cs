@@ -38,6 +38,15 @@ internal sealed record RecordingsContext(string Folder, bool Recording, IReadOnl
 
 internal sealed record SessionFile(string Path, DateTime Started, DateTime? Ended, bool Active);
 
+/// <summary>How the web page's JSON is written (shared with the viewer app, which reads it).</summary>
+internal static class WebJson
+{
+    public static readonly System.Text.Json.JsonSerializerOptions Options = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>The start of the viewer app's User-Agent (Ready RTSP Viewer, connected to this PC).</summary>
+    public const string ViewerAppAgent = "ReadyRTSPViewer/";
+}
+
 // ------------------------------------------------------------------ JSON sent to the page
 
 internal sealed record WebStatus(
