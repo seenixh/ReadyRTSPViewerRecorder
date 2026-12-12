@@ -626,6 +626,42 @@
                                 </CheckBox>
                                 <TextBlock Style="{StaticResource Hint}" Text="A double-click still switches full screen on and off." />
 
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Web access" />
+                                <CheckBox x:Name="WebEnabledCheck" Checked="WebEnabledCheck_Changed" Unchecked="WebEnabledCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Watch and control the app from a web browser (phone, tablet or another computer)" />
+                                </CheckBox>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Password" />
+                                    <PasswordBox x:Name="WebPasswordBox" Grid.Column="1" KeyDown="WebPasswordBox_KeyDown"
+                                                 ToolTip="At least 8 characters. Needed to open the page." />
+                                    <Button x:Name="WebSetPasswordButton" Grid.Column="2" Margin="6,0,0,0" MinWidth="130"
+                                            Content="Set password" Click="WebSetPassword_Click" />
+                                    <TextBlock Grid.Row="1" VerticalAlignment="Center" Margin="0,8,10,0" Text="Port" />
+                                    <TextBox x:Name="WebPortBox" Grid.Row="1" Grid.Column="1" Width="90" Margin="0,8,0,0"
+                                             HorizontalAlignment="Left" LostFocus="WebPortBox_LostFocus" KeyDown="WebPortBox_KeyDown"
+                                             ToolTip="The page's port (1024 to 65535). 8080 is usual." />
+                                </Grid>
+                                <TextBlock x:Name="WebPasswordStatusText" Style="{StaticResource Hint}" />
+                                <CheckBox x:Name="WebOutsideCheck" Margin="0,6,0,0" Checked="WebOutsideCheck_Changed" Unchecked="WebOutsideCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Also allow connections from outside the home network" />
+                                </CheckBox>
+                                <TextBlock x:Name="WebStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <Button x:Name="OpenWebPageButton" Content="Open in my browser" Click="OpenWebPage_Click" />
+                                    <Button x:Name="CopyWebAddressButton" Margin="6,0,0,0" Content="Copy address" Click="CopyWebAddress_Click" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="The page shows the live picture and recordings with their timeline, and can start and stop recording and change the recording and detection settings. The camera's address and password, deleting old recordings and these web settings can only be changed here on this PC. When you first turn this on, Windows may ask whether to allow the app on networks: allow it on private networks. The page isn't encrypted (http), so for watching away from home, a VPN such as Tailscale is safer than opening a port on your router." />
+
                                 <TextBlock Style="{StaticResource FieldLabel}" Text="FFmpeg (used for recording)" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>

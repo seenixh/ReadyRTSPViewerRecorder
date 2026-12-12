@@ -33,6 +33,10 @@ DirectML 1.15.4 (DirectML.dll)
   Included so the app runs without installing .NET separately.
   License: MIT. https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
 
+ASP.NET Core (Kestrel web server)
+  Serves the web page (Settings > Web access). Included with the .NET runtime above.
+  License: MIT. https://github.com/dotnet/aspnetcore/blob/main/LICENSE.txt
+
 FFmpeg
   Used for recording, but NOT included with RTSP Recorder. Setup can install it for you with winget
   (package Gyan.FFmpeg); it is then installed and licensed separately (GPL). https://ffmpeg.org/legal.html

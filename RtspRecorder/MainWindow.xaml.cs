@@ -152,6 +152,7 @@ public partial class MainWindow : Window
         _ = Task.Run(() => DetectionStore.DeleteOrphans(recordings)); // results of recordings deleted outside the app
         UpdateDetectionStatus();
         if (_settings.PruneEnabled) _ = RunPruneAsync(announce: false);
+        if (_settings.Web.Enabled && _settings.Web.HasPassword) _ = RestartWebServerAsync();
 
         if (_autoStartRequested || _settings.AutoStartOnLaunch)
         {
@@ -207,6 +208,7 @@ public partial class MainWindow : Window
         _overlaySaveTimer.Stop();
         _settings.Overlay.Changed -= OnOverlayChanged;
         PreviewOverlay.Settings = null;
+        StopWebServerForExit();
         _detections.Dispose();
         _hotkey?.Dispose();
         _fullscreenHotkey?.Dispose();
@@ -267,6 +269,7 @@ public partial class MainWindow : Window
 
         SettingsPathText.Text = $"Settings: {AppSettings.SettingsFolder}\nLogs: {AppLog.Folder}\n" +
                                 "The stream URL and password are stored encrypted for your Windows account.";
+        LoadWebSettingsIntoUi();
     }
 
     private void SaveSettingsFromUi()
@@ -585,32 +588,24 @@ public partial class MainWindow : Window
         else StartRecording();
     }
 
-    private bool StartRecording()
+    private bool StartRecording() => TryStartRecording(quiet: false) == null;
+
+    /// <summary>
+    /// Starts recording; null when it started (or already was), otherwise what's wrong. When <paramref name="quiet"/>
+    /// (started from the web page), the problem is only returned, not shown in a message box on this PC.
+    /// </summary>
+    private string? TryStartRecording(bool quiet)
     {
-        if (_recorder != null) return true;
+        if (_recorder != null) return null;
 
         NormalizeUrlBox();
-        var url = GetStreamUrl(out var error);
-        if (url == null)
-        {
-            ShowError(error);
-            return false;
-        }
+        var url = GetStreamUrl(out var urlError);
+        if (url == null) return Fail(urlError, null);
 
-        if (!TryGetSegmentLength(out var segmentLength, out error))
-        {
-            Tabs.SelectedIndex = 0;
-            ShowError(error);
-            return false;
-        }
+        if (!TryGetSegmentLength(out var segmentLength, out var lengthError)) return Fail(lengthError, 0);
 
         var folder = OutputFolderBox.Text.Trim();
-        if (folder.Length == 0)
-        {
-            Tabs.SelectedIndex = 0;
-            ShowError("Choose a folder to save recordings to.");
-            return false;
-        }
+        if (folder.Length == 0) return Fail("Choose a folder to save recordings to.", 0);
 
         try
         {
@@ -619,19 +614,15 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Tabs.SelectedIndex = 0;
-            ShowError($"Can't save recordings to \"{folder}\":\n{ex.Message}");
-            return false;
+            return Fail($"Can't save recordings to \"{folder}\":\n{ex.Message}", 0);
         }
 
         var ffmpeg = FfmpegLocator.Find(FfmpegPathBox.Text.Trim());
         if (ffmpeg == null)
         {
-            Tabs.SelectedItem = AdvancedTab;
-            ShowError("FFmpeg was not found, and it is needed to record.\n\n" +
-                      "Install it by running:  winget install Gyan.FFmpeg\n" +
-                      "or put ffmpeg.exe next to RtspRecorder.exe, or choose it on the Advanced tab.");
-            return false;
+            return Fail("FFmpeg was not found, and it is needed to record.\n\n" +
+                        "Install it by running:  winget install Gyan.FFmpeg\n" +
+                        "or put ffmpeg.exe next to RtspRecorder.exe, or choose it on the Advanced tab.", -1);
         }
 
         OutputFolderBox.Text = folder;
@@ -699,15 +690,24 @@ public partial class MainWindow : Window
         {
             _recorder = null;
             _recordingOptions = null;
-            ShowError("Could not start recording:\n" + ex.Message);
             UpdateRecordingUi();
-            return false;
+            return Fail("Could not start recording:\n" + ex.Message, null);
         }
 
         UpdateRecordingUi();
         UpdateRecordingStats();
         UpdateOverlayHint();
-        return true;
+        return null;
+
+        // Shows the problem (on the tab where it can be fixed: 0 = Recording, -1 = Settings), and returns it.
+        string Fail(string message, int? tab)
+        {
+            if (quiet) return message;
+            if (tab == 0) Tabs.SelectedIndex = 0;
+            else if (tab == -1) Tabs.SelectedItem = AdvancedTab;
+            ShowError(message);
+            return message;
+        }
     }
 
     private async Task StopRecordingAsync()
@@ -1273,6 +1273,7 @@ public partial class MainWindow : Window
     {
         var file = _files.FirstOrDefault(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase));
         if (file != null) file.DetectionSummary = DetectionSummaryFor(path);
+        _webChanges++;
         DetectionsChanged?.Invoke(path);
     }
 
@@ -1608,7 +1609,11 @@ public partial class MainWindow : Window
 
     internal void Log(string message) => AppendLog(message);
 
-    private void RaiseStreamStateChanged() => StreamStateChanged?.Invoke();
+    private void RaiseStreamStateChanged()
+    {
+        _webChanges++;
+        StreamStateChanged?.Invoke();
+    }
 
     private void OpenViewer() => OpenViewer(fullscreen: false);
 

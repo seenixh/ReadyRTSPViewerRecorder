@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RtspRecorder.Services.Web;
 
 namespace RtspRecorder.Services;
 
@@ -82,6 +83,9 @@ public sealed class AppSettings
     // --- Finding people and vehicles ---
     public DetectionSettings Detection { get; set; } = new();
 
+    // --- Watching and controlling the app from a web browser ---
+    public WebAccessSettings Web { get; set; } = new();
+
     [JsonIgnore]
     public string Url
     {
@@ -112,6 +116,7 @@ public sealed class AppSettings
                 settings.UseTcp = null;
                 settings.Overlay ??= new OverlaySettings();
                 settings.Detection ??= new DetectionSettings();
+                settings.Web ??= new WebAccessSettings();
                 settings.Detection.Sensitivity = Math.Clamp(settings.Detection.Sensitivity, 0, 2);
                 settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
                 settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);

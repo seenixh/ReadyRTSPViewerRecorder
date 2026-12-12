@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16181c">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Ready RTSP Viewer/Recorder</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+
+<!-- Signing in -->
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <img src="/icon.svg" alt="" class="login-icon" width="64" height="64">
+    <h1>Ready RTSP Viewer/Recorder</h1>
+    <p id="loginNote" class="muted">Type the web access password set on the PC.</p>
+    <input type="text" name="username" value="viewer" autocomplete="username" hidden>
+    <label class="field">
+      <span>Password</span>
+      <input id="password" type="password" autocomplete="current-password" required autofocus>
+    </label>
+    <label class="check"><input id="remember" type="checkbox" checked> Keep me signed in on this device</label>
+    <button id="loginButton" class="primary wide" type="submit">Sign in</button>
+    <p id="loginError" class="error" role="alert"></p>
+  </form>
+</main>
+
+<!-- The app -->
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <img src="/icon.svg" alt="" class="logo" width="28" height="28">
+    <div class="title">
+      <strong>Ready RTSP</strong>
+      <span id="cameraName" class="muted small"></span>
+    </div>
+    <div id="recPill" class="rec-pill" hidden><span class="dot"></span><span id="recPillText">REC</span></div>
+    <div class="spacer"></div>
+    <button id="recordButton" class="record" type="button" title="Start or stop recording">
+      <span class="rec-icon"></span><span id="recordLabel">Record</span>
+    </button>
+    <button id="signOutButton" class="icon-button" type="button" title="Sign out" aria-label="Sign out">
+      <svg viewBox="0 0 24 24"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M15 8l4 4-4 4M19 12H9"/></svg>
+    </button>
+  </header>
+
+  <div class="layout">
+    <section class="viewer">
+      <div id="stage" class="stage">
+        <video id="video" playsinline muted disablepictureinpicture></video>
+        <img id="mjpeg" alt="Live picture" hidden>
+        <canvas id="freeze" hidden></canvas>
+        <div class="stage-top">
+          <span id="modeBadge" class="badge live">LIVE</span>
+          <span id="clock" class="clock"></span>
+        </div>
+        <div id="spinner" class="spinner" hidden></div>
+        <div id="stageMessage" class="stage-message" hidden></div>
+        <button id="bigPlay" class="big-play" type="button" hidden aria-label="Play">
+          <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+      </div>
+
+      <div class="timeline-wrap">
+        <canvas id="timeline" class="timeline" aria-label="Timeline: click to jump to a time"></canvas>
+        <div id="tip" class="tip" hidden></div>
+      </div>
+
+      <div class="controls">
+        <div class="group">
+          <button id="prevMark" class="icon-button" type="button" title="Previous activity (Ctrl+Left)" aria-label="Previous activity">
+            <svg viewBox="0 0 24 24"><path d="M6 5v14M18 5l-9 7 9 7z"/></svg>
+          </button>
+          <button id="back" class="icon-button" type="button" title="Back (Left; Shift+Left: 1 minute)" aria-label="Back">
+            <svg viewBox="0 0 24 24"><path d="M11 6l-7 6 7 6zM20 6l-7 6 7 6z"/></svg>
+          </button>
+          <button id="frameBack" class="icon-button" type="button" title="Previous picture (,)" aria-label="Previous picture">
+            <svg viewBox="0 0 24 24"><path d="M15 6l-7 6 7 6zM6 6v12"/></svg>
+          </button>
+          <button id="playPause" class="icon-button play" type="button" title="Play / pause (Space)" aria-label="Play or pause">
+            <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+          </button>
+          <button id="frameForward" class="icon-button" type="button" title="Next picture (.)" aria-label="Next picture">
+            <svg viewBox="0 0 24 24"><path d="M9 6l7 6-7 6zM18 6v12"/></svg>
+          </button>
+          <button id="forward" class="icon-button" type="button" title="Forward (Right; Shift+Right: 1 minute)" aria-label="Forward">
+            <svg viewBox="0 0 24 24"><path d="M4 6l7 6-7 6zM13 6l7 6-7 6z"/></svg>
+          </button>
+          <button id="nextMark" class="icon-button" type="button" title="Next activity (Ctrl+Right)" aria-label="Next activity">
+            <svg viewBox="0 0 24 24"><path d="M18 5v14M6 5l9 7-9 7z"/></svg>
+          </button>
+        </div>
+        <div class="group">
+          <button id="liveButton" class="pill" type="button" title="Go live (L)">LIVE</button>
+          <select id="speed" title="Speed" aria-label="Speed">
+            <option value="0.25">¼×</option>
+            <option value="0.5">½×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+            <option value="16">16×</option>
+          </select>
+          <button id="muteButton" class="icon-button" type="button" title="Sound on / off (M)" aria-label="Sound on or off">
+            <svg class="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+            <svg class="i-muted" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6"/></svg>
+          </button>
+          <input id="volume" type="range" min="0" max="100" value="80" title="Volume (Up / Down)" aria-label="Volume">
+          <button id="snapshotButton" class="icon-button" type="button" title="Save a picture (S)" aria-label="Save a picture">
+            <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          </button>
+          <button id="fullscreenButton" class="icon-button" type="button" title="Full screen (F)" aria-label="Full screen">
+            <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="period">
+        <label for="periodSelect" class="muted small">Show</label>
+        <select id="periodSelect">
+          <option value="session">This recording</option>
+          <option value="15">Last 15 minutes</option>
+          <option value="30">Last 30 minutes</option>
+          <option value="60">Last hour</option>
+          <option value="120">Last 2 hours</option>
+          <option value="360">Last 6 hours</option>
+          <option value="720">Last 12 hours</option>
+          <option value="1440" selected>Last 24 hours</option>
+          <option value="2160">Last 36 hours</option>
+          <option value="2880">Last 48 hours</option>
+          <option value="4320">Last 3 days</option>
+          <option value="5760">Last 4 days</option>
+          <option value="day">A day…</option>
+          <option value="custom">From – to…</option>
+        </select>
+        <input id="dayInput" type="date" hidden aria-label="Day">
+        <span id="customInputs" hidden>
+          <input id="fromInput" type="datetime-local" aria-label="From">
+          <span class="muted">–</span>
+          <input id="toInput" type="datetime-local" aria-label="To">
+        </span>
+        <span id="periodSummary" class="muted small"></span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="activity" role="tab">Activity</button>
+        <button class="tab" data-tab="recordings" role="tab">Recordings</button>
+        <button class="tab" data-tab="status" role="tab">Status</button>
+        <button class="tab" data-tab="settings" role="tab">Settings</button>
+      </nav>
+
+      <section id="tab-activity" class="panel">
+        <div class="legend small">
+          <span><i class="sw person"></i>People</span>
+          <span><i class="sw vehicle"></i>Vehicles</span>
+          <span><i class="sw animal"></i>Animals</span>
+        </div>
+        <div id="activityList" class="list"></div>
+      </section>
+
+      <section id="tab-recordings" class="panel" hidden>
+        <div class="row-actions">
+          <button id="checkAllButton" type="button" title="Look for people and vehicles in the recordings shown that haven't been checked">Check unchecked</button>
+          <button id="stopChecksButton" type="button" hidden>Stop checking</button>
+        </div>
+        <p id="checkMessage" class="muted small"></p>
+        <div id="recordingsList" class="list"></div>
+      </section>
+
+      <section id="tab-status" class="panel" hidden>
+        <dl id="statusList" class="stats"></dl>
+      </section>
+
+      <section id="tab-settings" class="panel" hidden>
+        <form id="recordingForm" class="settings">
+          <h2>Recording</h2>
+          <p id="recordingLocked" class="note" hidden>Stop recording to change these.</p>
+          <label class="field">
+            <span>File format</span>
+            <select id="setFormat">
+              <option value="mp4">MP4 — plays everywhere, crash-safe</option>
+              <option value="mkv">MKV — Matroska</option>
+              <option value="ts">TS — MPEG transport stream</option>
+            </select>
+          </label>
+          <label class="check"><input id="setSplit" type="checkbox"> Start a new file every</label>
+          <div class="inline">
+            <input id="setLength" type="number" min="1" step="any" inputmode="decimal" aria-label="File length">
+            <select id="setUnit" aria-label="Unit">
+              <option value="seconds">seconds</option>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+            </select>
+          </div>
+          <label class="check"><input id="setAlign" type="checkbox"> Start new files on the clock (e.g. on the hour)</label>
+          <label class="check"><input id="setAudio" type="checkbox"> Record sound</label>
+          <label class="check"><input id="setAutoStart" type="checkbox"> Start recording when the app starts</label>
+          <button id="saveRecording" class="primary" type="submit">Save</button>
+          <p id="recordingSaved" class="muted small" role="status"></p>
+        </form>
+
+        <form id="detectionForm" class="settings">
+          <h2>Finding people and vehicles</h2>
+          <label class="check"><input id="detEnabled" type="checkbox"> Look for them while recording</label>
+          <div class="checks">
+            <label class="check"><input id="detPeople" type="checkbox"> People</label>
+            <label class="check"><input id="detVehicles" type="checkbox"> Vehicles</label>
+            <label class="check"><input id="detAnimals" type="checkbox"> Animals</label>
+          </div>
+          <label class="field">
+            <span>Marks</span>
+            <select id="detSensitivity">
+              <option value="0">Fewer marks: only clear sightings</option>
+              <option value="1">Normal</option>
+              <option value="2">More marks: also unclear and distant ones</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Run on</span>
+            <select id="detGpu">
+              <option value="1">Graphics card if possible (recommended)</option>
+              <option value="0">CPU only</option>
+            </select>
+          </label>
+          <p id="detectionSaved" class="muted small" role="status"></p>
+        </form>
+
+        <p class="muted small">The camera's address and password, deleting old recordings and web access can only be changed on the PC.</p>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

@@ -2,7 +2,8 @@
 
 A Windows desktop app that shows a live RTSP stream (IP cameras, NVRs, encoders) and records it to disk,
 starting a new file at an interval you choose. A large DVR-style viewer replays any moment, and people,
-vehicles and animals that move are marked on its timeline, found on your own PC.
+vehicles and animals that move are marked on its timeline, found on your own PC. A web page lets you watch
+and control it from a phone, tablet or another computer on your home network.
 
 **Download:** the installer is on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest).
 
@@ -20,7 +21,7 @@ The screenshots show a generated test picture in place of a camera.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.6.1-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.7.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -40,13 +41,44 @@ and Windows 11, and needs nothing else installed because the .NET runtime is inc
 The installer isn't code-signed, so Windows SmartScreen may show "Windows protected your PC" the first
 time. Choose **More info**, then **Run anyway**.
 
+### Silent install
+
+To install without any windows (for example from a script), run Setup like this in PowerShell:
+
+```powershell
+.\ReadyRTSPViewerRecorder-1.7.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+```
+
+- It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
+  existing install in its folder. Add `/ALLUSERS`, in a PowerShell run as administrator, to install for all
+  users in Program Files.
+- Only the Start-menu shortcut is made. For the desktop shortcut and starting at sign-in, add
+  `'/MERGETASKS=desktopicon,startup'`. The single quotes are needed in PowerShell because of the comma.
+- If FFmpeg isn't found and winget is available, Setup installs FFmpeg with winget as part of the silent install. To
+  skip that, add `!ffmpeg` to the tasks, for example `'/MERGETASKS=desktopicon,!ffmpeg'`.
+- The app isn't started afterwards.
+- `/LOG="C:\Temp\setup.log"` writes a log of what Setup did.
+- **Exit code:** 0 means it installed. If the app is running, a silent install stops without changing
+  anything and returns 1, so exit the app first (tray icon > **Exit**).
+
+To uninstall silently (this finds the uninstaller wherever the app was installed):
+
+```powershell
+$key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{57770225-C9A9-49E0-9CF1-93AEF76DC05F}_is1'
+$entry = Get-ItemProperty "HKCU:\$key", "HKLM:\$key" -ErrorAction SilentlyContinue | Select-Object -First 1
+Start-Process -Wait $entry.UninstallString.Trim('"') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+```
+
+Like a normal uninstall, it keeps your settings and recordings. If the app is running, it stops without
+removing anything.
+
 ## Run it without installing
 
 Start `publish\RtspRecorder.exe`. To use it on another PC, copy the whole `publish` folder.
 
 Requirements:
 
-- Windows 10 or 11, 64-bit, with the .NET 10 Desktop Runtime.
+- Windows 10 or 11, 64-bit, with the .NET 10 Desktop Runtime and the ASP.NET Core 10 Runtime (for the web page).
 - FFmpeg, which does the recording. The app looks for `ffmpeg.exe` next to `RtspRecorder.exe`, on the PATH,
   and in the usual winget, Chocolatey and Scoop install folders. You can also choose it on the **Settings**
   tab. To install it: `winget install Gyan.FFmpeg`.
@@ -178,6 +210,58 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
   (for example Find in Files), so pick something else if you rely on that.
 - **Click the picture to pause and play** (on by default): a click on the viewer's picture pauses or plays.
   Turn it off if you'd rather a click did nothing. Double-clicking still switches full screen either way.
+- **Web access:** see [Web page](#web-page-watch-and-control-from-a-browser).
+
+## Web page (watch and control from a browser)
+
+Watch and control the app from a phone, tablet or another computer's web browser on your home network. It's
+off until you turn it on.
+
+1. On the **Settings** tab, under **Web access**, type a password (at least 8 characters) and click
+   **Set password**.
+2. Tick **Watch and control the app from a web browser**. The first time, Windows may ask whether to allow
+   the app on networks: allow it on **private networks**. The port is 8080 unless you change it.
+3. On the phone or computer, open the address shown there (for example `http://192.168.1.50:8080`) and sign
+   in. **Copy address** copies it, and **Open in my browser** opens the page on this PC.
+
+The page works like the viewer:
+
+- **Live picture**, sent as the camera sends it (not re-encoded, so it costs the PC very little). A browser
+  that can't play the camera's video format (for example H.265 in Firefox) gets a lighter picture made of
+  JPEGs instead. The live picture is only fetched from the camera while someone is watching.
+- **Timeline** for the chosen period (this recording, the last 15 minutes to 4 days, a day, or from–to), with
+  the recordings and the colored marks. Click or drag on it to jump there. Under it: previous and next
+  activity, back and forward, one picture back and forward, play and pause, **LIVE**, speed (¼× to 16×),
+  sound, **save a picture** and full screen. Times are the PC's clock time, even on a phone set to another
+  time zone. Playing on past the end of a recording carries on with the next one, and catching up with the
+  recording being made switches to live.
+- **Keys** (on a computer): the same as the viewer's. Space plays or pauses, Left/Right go back and forward
+  (Shift for a minute), Ctrl+Left/Right jump between activity, comma and period step one picture, L or End
+  go live, Home goes to the first recording shown, S saves a picture, M switches the sound, Up/Down change
+  the volume and F switches full screen.
+- **Activity:** what was found, newest first. Tap one to watch it.
+- **Recordings:** play, download, or check for people and vehicles (one, or all those shown that haven't been
+  checked).
+- **Status:** recording state, current file, time to the next file, bitrate, free space and detection.
+- **Settings:** the recording settings (while not recording) and the detection settings.
+- **Record / Stop** at the top starts and stops recording. Stopping asks first.
+
+The camera's address and password, deleting old recordings and the web access settings can only be changed
+on the PC.
+
+Keeping it safe:
+
+- The password is stored as a salted hash, never in plain text. **Keep me signed in on this device** keeps a
+  browser signed in for 30 days, otherwise for 12 hours. Changing the password signs every browser out.
+- After 5 wrong passwords from one address, it waits 30 seconds before trying again, then longer for each
+  further wrong password (up to 15 minutes).
+- Only addresses on the home network can open the page (including Tailscale's 100.x addresses), unless
+  **Also allow connections from outside the home network** is ticked.
+- The page isn't encrypted (plain http), like most home cameras' own pages. To watch away from home, use a
+  VPN such as [Tailscale](https://tailscale.com) or your router's VPN rather than forwarding a port to the
+  internet.
+- Sign-ins, wrong passwords, downloads, and recording or settings changes made from the page are written to
+  the **Log** tab with the address they came from.
 
 ## Viewer (Ctrl+Shift+V, or Ctrl+Shift+F for full screen)
 
