@@ -30,13 +30,24 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Checks of the update logic (nothing else is started): --update-selftest result.txt
+        if (e.Args.Length == 2 && e.Args[0] == "--update-selftest")
+        {
+            Shutdown(UpdateSelfTest.Run(e.Args[1]));
+            return;
+        }
         // Viewer only: chosen in Setup (a marker file next to the app); --viewer is for trying it out. Its own
         // settings, logs and running copy (before anything reads the settings folder).
         bool viewerMode = ViewerApp.IsViewerInstall ||
                           e.Args.Any(a => a.Equals("--viewer", StringComparison.OrdinalIgnoreCase));
         if (viewerMode) AppSettings.UseViewerFolder();
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        // Opened while an update that ran as the app exited is still installing: wait for it to finish first (before
+        // the installer can see this copy running).
+        Updater.WaitForInstaller();
         _runningMutex = new Mutex(false, RunningMutexName);
+        // Started again by an update's installer (whether or not the update went in)
+        bool restartedByUpdate = e.Args.Any(a => a.Equals("--after-update", StringComparison.OrdinalIgnoreCase));
 
         var instanceKey = "RtspRecorder_" + Convert.ToHexString(
             SHA256.HashData(Encoding.UTF8.GetBytes(AppSettings.SettingsFolder.ToUpperInvariant())))[..16];
@@ -88,7 +99,7 @@ public partial class App : Application
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Viewer = new ViewerApp(this);
-            Viewer.Start(UpdateResume.Take());
+            Viewer.Start(UpdateResume.Take(), restartedByUpdate);
             return;
         }
 
@@ -97,22 +108,25 @@ public partial class App : Application
             a.Equals("/autostart", StringComparison.OrdinalIgnoreCase));
 
         // Started again after installing an update: carry on as before, without taking the focus from what
-        // you're doing (unless you clicked Update now).
+        // you're doing (unless you clicked Download and install), just behind the window you're using.
         var resume = UpdateResume.Take();
-        var window = new MainWindow(autoStart, resume);
+        var window = new MainWindow(autoStart, resume, restartedByUpdate);
         MainWindow = window;
         if (resume != null)
         {
             window.ShowActivated = resume.Manual;
             if (resume.Window is "minimized" or "tray") window.WindowState = WindowState.Minimized;
         }
+        var front = WindowActivation.Foreground();
         window.Show();
+        if (resume is { Manual: false }) WindowActivation.KeepFocusElsewhere(window, front, TimeSpan.FromSeconds(10));
     }
 
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
-        // Windows is logging off or shutting down: finish the current file cleanly.
+        // Windows is logging off or shutting down: finish the current file cleanly (and leave updates for next time).
         (MainWindow as MainWindow)?.StopRecordingForShutdown();
+        Viewer?.SessionEnding();
         base.OnSessionEnding(e);
     }
 

@@ -99,8 +99,19 @@ public sealed class AppSettings
     // --- The viewer app: the recorder it watches ---
     public RemoteViewerSettings Remote { get; set; } = new();
 
-    // --- Updates from GitHub ---
+    // --- Updates from GitHub (Settings tab > Updates; see Services\UpdateManager.cs) ---
+    /// <summary>Check for updates automatically (about once a day).</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    /// <summary>Install updates by themselves (at a quiet moment, or on Exit). Before 1.10.0: "Keep the app up to date automatically".</summary>
     public bool AutoUpdate { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; }
+    /// <summary>The version you chose to skip: no reminders about it, and it's never installed by itself.</summary>
+    public string? SkipVersion { get; set; }
+    /// <summary>The newest version a notification has said is available (said once per version).</summary>
+    public string? UpdateAnnounced { get; set; }
+    /// <summary>The version an installer was started for, and that installer's process ID (see UpdateRecord).</summary>
+    public string? UpdateInstalling { get; set; }
+    public int UpdateInstallerPid { get; set; }
     /// <summary>A version whose update didn't install, and when: it's tried again a day later.</summary>
     public string? UpdateFailedVersion { get; set; }
     public DateTime? UpdateFailedUtc { get; set; }

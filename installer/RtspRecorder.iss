@@ -1,12 +1,29 @@
 ; Inno Setup script for Ready RTSP Viewer/Recorder.
 ; Build it with build.ps1 (publishes the app into "stage" first), or compile this file in Inno Setup 6
 ; after running:  dotnet publish ..\RtspRecorder -c Release -r win-x64 --self-contained true -o stage
+;
+; Updates: the app downloads this installer from the newest GitHub release and runs it with /UPDATE=auto (nothing
+; shown; the app comes back as it was, without taking the focus), /UPDATE=click (its progress shown; the app comes back
+; in front, on the Updates card) or /UPDATE=exit (nothing shown, as the app exits; it isn't started again), plus
+; /UPDATEPID=<its process ID> (the installer waits for that process to end before it puts anything in) and
+; /UPDATEAPP=<its RtspRecorder.exe>. The app is started again whether or not the update went in, and it tells by its
+; own version. Versions before 1.10.0 run it with /UPDATEAPP alone; that still works the same way.
+;
+; /DTestBuild makes an installer for trying updates without touching a real install: another name, ID, folder and
+; running-app name (test copies set RTSPRECORDER_APP_MUTEX=RtspRecorder_AppRunning_Test), and no old shortcuts removed.
+; /DTestFail (with /DTestBuild) makes one that stops before installing. /DStageDir=<folder> takes the app from there.
 
-#define AppName      "Ready RTSP Viewer/Recorder"
-; Windows doesn't allow "/" in folder and shortcut names.
-#define AppFileName  "Ready RTSP Viewer-Recorder"
-; The "Viewer only" installation's name (shortcuts, Apps list).
-#define ViewerName   "Ready RTSP Viewer"
+#ifdef TestBuild
+  #define AppName      "Ready RTSP Viewer/Recorder Test"
+  #define AppFileName  "Ready RTSP Viewer-Recorder Test"
+  #define ViewerName   "Ready RTSP Viewer Test"
+#else
+  #define AppName      "Ready RTSP Viewer/Recorder"
+  ; Windows doesn't allow "/" in folder and shortcut names.
+  #define AppFileName  "Ready RTSP Viewer-Recorder"
+  ; The "Viewer only" installation's name (shortcuts, Apps list).
+  #define ViewerName   "Ready RTSP Viewer"
+#endif
 ; Put next to the app by a "Viewer only" installation; the app then starts as the viewer (ViewerApp.cs).
 #define ViewerMarker "viewer-only"
 ; Only in the full installation: people and vehicle detection (ONNX Runtime, DirectML, the model) and the web
@@ -15,14 +32,29 @@
 #define AppExeName   "RtspRecorder.exe"
 #define AppUrl       "https://github.com/seenixh/ReadyRTSPViewerRecorder"
 ; Held by every running copy of the app (App.xaml.cs, RunningMutexName).
-#define AppMutexName "RtspRecorder_AppRunning"
-#define StageDir     "stage"
+#ifdef TestBuild
+  #define AppMutexName "RtspRecorder_AppRunning_Test"
+#else
+  #define AppMutexName "RtspRecorder_AppRunning"
+#endif
+#ifndef StageDir
+  #define StageDir "stage"
+#endif
+#if Pos(":", StageDir) > 0
+  #define StagePath StageDir
+#else
+  #define StagePath AddBackslash(SourcePath) + StageDir
+#endif
 ; "1.1.0.0" -> "1.1.0" (taken from the published exe, i.e. <Version> in RtspRecorder.csproj)
-#define AppVersion   RemoveFileExt(GetVersionNumbersString(AddBackslash(SourcePath) + StageDir + "\" + AppExeName))
+#define AppVersion   RemoveFileExt(GetVersionNumbersString(StagePath + "\" + AppExeName))
 
 [Setup]
 ; Keep AppId the same in every version so upgrades replace the previous install.
+#ifdef TestBuild
+AppId={{3E9A1C47-6B2D-4F80-A5C3-9D17E2B48F06}
+#else
 AppId={{57770225-C9A9-49E0-9CF1-93AEF76DC05F}
+#endif
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
@@ -31,7 +63,8 @@ AppPublisherURL={#AppUrl}
 AppSupportURL={#AppUrl}
 AppUpdatesURL={#AppUrl}/releases
 VersionInfoVersion={#AppVersion}
-VersionInfoProductName={#AppName}
+; The app's updater checks this name (a test installer has it too).
+VersionInfoProductName=Ready RTSP Viewer/Recorder
 VersionInfoDescription={#AppName} Setup
 
 ; "Install for me only" (no admin prompt) by default; Setup offers "for all users" too.
@@ -52,12 +85,20 @@ CloseApplications=yes
 RestartApplications=no
 
 OutputDir=Output
+#ifdef TestBuild
+OutputBaseFilename=ReadyRTSPViewerRecorder-{#AppVersion}-Setup-TEST
+#else
 OutputBaseFilename=ReadyRTSPViewerRecorder-{#AppVersion}-Setup
+#endif
 SetupIconFile=..\RtspRecorder\Assets\app.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 UninstallDisplayName={code:InstalledName}
 WizardStyle=modern
+#ifdef TestBuild
+Compression=lzma2/fast
+#else
 Compression=lzma2/max
+#endif
 SolidCompression=yes
 LZMANumBlockThreads=4
 
@@ -84,10 +125,12 @@ Source: "licenses\*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
+#ifndef TestBuild
 ; Shortcuts from before the app was renamed (the new ones replace them).
 Type: files; Name: "{autoprograms}\RTSP Recorder.lnk"
 Type: files; Name: "{autodesktop}\RTSP Recorder.lnk"
 Type: files; Name: "{userstartup}\RTSP Recorder.lnk"
+#endif
 ; Changing between the full installation and Viewer only.
 Type: files; Name: "{app}\{#ViewerMarker}"; Check: IsFull
 Type: files; Name: "{autoprograms}\{#ViewerName}.lnk"; Check: IsFull
@@ -394,10 +437,42 @@ end;
 
 { ---------------------------------------------------------------- the app running, and updates
 
-  The app updates itself by running this Setup with
-    /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /UPDATEAPP="<path of RtspRecorder.exe>"
-  and then closing. Setup waits for it to close, installs, and starts it again (also if the update failed, so
-  the old version carries on). }
+  The app updates itself by running this Setup with /UPDATE=auto|click|exit /UPDATEPID=<its process ID>
+  /UPDATEAPP="<path of RtspRecorder.exe>" (see the top) and then closing. Setup waits for it to close, installs,
+  and starts it again (also if the update failed, so the old version carries on), unless it ran as the app
+  exited. Versions before 1.10.0 pass /UPDATEAPP alone: Setup waits for the app to close and starts it again. }
+
+var
+  UpdateMode: String;  // auto, click or exit; empty for an update from a version before 1.10.0, or a normal install
+
+const
+  SYNCHRONIZE = $00100000;
+  SW_SHOWNOACTIVATE = 4;
+
+function OpenProcess(Access: DWORD; Inherit: BOOL; ProcessId: DWORD): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ Waits (up to 2 minutes) for the app that started this update to close. }
+procedure WaitForUpdatingCopy;
+var
+  Pid: Integer;
+  Handle: THandle;
+begin
+  Pid := StrToIntDef(ExpandConstant('{param:UPDATEPID|0}'), 0);
+  if Pid <= 0 then Exit;
+  Handle := OpenProcess(SYNCHRONIZE, False, Pid);
+  if Handle = 0 then Exit;
+  try
+    WaitForSingleObject(Handle, 120000);
+    Log('The app has closed for the update.');
+  finally
+    CloseHandle(Handle);
+  end;
+end;
 
 function RestartAppPath: String;
 begin
@@ -417,7 +492,9 @@ function AppClosed(const RunningMessage: String): Boolean;
 var
   Waited: Integer;
 begin
-  if RestartAppPath <> '' then
+  if UpdateMode <> '' then
+    WaitForUpdatingCopy
+  else if RestartAppPath <> '' then
   begin
     Waited := 0;
     while AppRunning and (Waited < 120000) do
@@ -442,8 +519,19 @@ end;
 
 function InitializeSetup: Boolean;
 begin
+  UpdateMode := Lowercase(ExpandConstant('{param:UPDATE|}'));
+  if (UpdateMode <> 'auto') and (UpdateMode <> 'click') and (UpdateMode <> 'exit') then
+    UpdateMode := '';
   Result := AppClosed(SetupMessage(msgSetupAppRunningError));
 end;
+
+#ifdef TestFail
+{ A test installer that stops before putting anything in, as a failed update would. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := 'This test installer stops here (/DTestFail).';
+end;
+#endif
 
 function InitializeUninstall: Boolean;
 begin
@@ -454,12 +542,20 @@ procedure DeinitializeSetup;
 var
   Path: String;
   ErrorCode: Integer;
+  Show: Integer;
 begin
   Path := RestartAppPath;
+  { An update that ran as the app exited: the app isn't started again. }
+  if UpdateMode = 'exit' then Exit;
   { Also when something else stopped the update (the app was started again meanwhile, it just comes forward). }
   if (Path <> '') and FileExists(Path) then
   begin
     Log('Starting the app again: ' + Path);
-    ShellExec('', Path, '--after-update', ExtractFileDir(Path), SW_SHOWNORMAL, ewNoWait, ErrorCode);
+    { One that went in by itself comes back without taking the focus. }
+    if UpdateMode = 'auto' then
+      Show := SW_SHOWNOACTIVATE
+    else
+      Show := SW_SHOWNORMAL;
+    ShellExec('', Path, '--after-update', ExtractFileDir(Path), Show, ewNoWait, ErrorCode);
   end;
 end;

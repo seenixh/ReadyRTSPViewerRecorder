@@ -702,27 +702,8 @@
                                 <TextBlock Style="{StaticResource FieldLabel}" Text="Settings and logs" />
                                 <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,0,0,0" />
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Updates" />
-                                <CheckBox x:Name="AutoUpdateCheck" Checked="AutoUpdateCheck_Changed" Unchecked="AutoUpdateCheck_Changed">
-                                    <TextBlock TextWrapping="Wrap" Text="Keep the app up to date automatically" />
-                                </CheckBox>
-                                <TextBlock Style="{StaticResource Hint}"
-                                           Text="Checks GitHub for a new version every 6 hours. A new version is downloaded, checked against GitHub's checksum and installed without any windows when the app isn't in use (while recording, at night), and the app carries on where it was, recording included. Settings and recordings are kept." />
-                                <TextBlock x:Name="UpdateStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                    <Button x:Name="CheckUpdateButton" Content="Check now" Click="CheckUpdate_Click" />
-                                    <Button x:Name="InstallUpdateButton" Margin="6,0,0,0" Content="Update now" Click="InstallUpdate_Click"
-                                            Visibility="Collapsed" />
-                                </StackPanel>
-
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="About" />
-                                <TextBlock x:Name="AboutVersionText" Style="{StaticResource Hint}" Margin="0,0,0,0" />
-                                <TextBlock Style="{StaticResource Hint}">
-                                    <Hyperlink x:Name="ProjectLink" RequestNavigate="ProjectLink_RequestNavigate"
-                                               ToolTip="The app's page on GitHub: new versions, the guide, and reporting problems">
-                                        <Run x:Name="ProjectLinkText" />
-                                    </Hyperlink>
-                                </TextBlock>
+                                <!-- Updates: the version, a new version with what's new, the two switches, and links (UpdatesCard.xaml) -->
+                                <local:UpdatesCard x:Name="UpdatesCardView" Margin="0,20,0,0" />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>

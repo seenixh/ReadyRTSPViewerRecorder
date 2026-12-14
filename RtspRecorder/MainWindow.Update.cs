@@ -1,67 +1,44 @@
-using System.Diagnostics;
-using System.Net.Http;
 using System.Windows;
-using System.Windows.Navigation;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using RtspRecorder.Services;
 
 namespace RtspRecorder;
 
-// Keeping the app up to date from its GitHub releases, without asking (Settings tab → Updates). A new version is
-// downloaded and checked in the background, then installed by its own Setup (no windows) at a quiet moment: the
-// app closes, Setup installs and starts it again, and it carries on with what it was doing (UpdateResume).
-public partial class MainWindow
+// Updates (Settings tab > Updates; the work is done by Services\UpdateManager.cs). A new version goes in by itself at a
+// quiet moment: the app closes, its installer puts the new version in with no windows and starts it again, and it
+// carries on with what it was doing, recording included (UpdateResume). It also goes in when the app is exited.
+public partial class MainWindow : IUpdateHost
 {
-    private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
-    private static readonly TimeSpan RetryAfterError = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan IdleBeforeInstall = TimeSpan.FromMinutes(10);
+    private static TimeSpan IdleBeforeInstall => Updater.Quick ? TimeSpan.FromSeconds(5) : TimeSpan.FromMinutes(10);
 
     private readonly UpdateResume? _resume;   // what the app was doing before an update restarted it
-    private readonly DateTime _startedUtc = DateTime.UtcNow;
-    private DispatcherTimer? _updateTimer;
-    private Updater.Mode _updateMode = Updater.Mode.NotInstalled;
-    private DateTime? _nextUpdateCheckUtc;
-    private DateTime? _lastUpdateCheckUtc;
-    private bool _updateChecking;             // checking GitHub or downloading
-    private Updater.Release? _newerRelease;   // found on GitHub
-    private string? _updateInstaller;         // its installer, downloaded and checked
-    private DateTime _updateReadySinceUtc;
-    private string? _updateError;
-    private string? _updateWaitingFor;
-    private string? _announcedUpdate;         // logged once per version
-    private bool _installingUpdate;           // closing to install
+    private readonly bool _restartedByUpdate; // started again by an update's installer (--after-update)
+    private UpdateManager? _updates;
+    private bool _closingForUpdate;
+    private bool _sessionEnding;
 
     // ------------------------------------------------------------------ start
 
     private void StartUpdater()
     {
-        _updateMode = Updater.GetMode();
-        _nextUpdateCheckUtc = _startedUtc + FirstCheckDelay;
-        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
-        _updateTimer.Tick += (_, _) => OnUpdateTick();
-        _updateTimer.Start();
-        UpdateUpdateUi();
+        _updates = new UpdateManager(_settings, this);
+        UpdatesCardView.Attach(_updates, viewer: false);
+        var outcome = _updates.Start(_restartedByUpdate);
+
+        // Restarted by an update that a version before 1.10.0 started (it didn't note the version it was installing)
+        if (outcome == UpdateRecord.Outcome.None && _resume != null && Releases.ParseVersion(_resume.To) is { } target)
+        {
+            AppendLog(Updater.CurrentVersion >= target
+                ? $"Updated from version {_resume.From} to {Updater.CurrentVersionText}."
+                : $"The update to version {_resume.To} didn't install; still version {Updater.CurrentVersionText}.");
+        }
     }
 
-    /// <summary>After an update restarted the app: says how it went and carries on recording, previewing, etc.</summary>
+    /// <summary>After an update restarted the app: carries on recording, previewing, etc.</summary>
     private void ResumeAfterUpdate(UpdateResume resume)
     {
-        if (Version.TryParse(resume.To, out var target) && Updater.CurrentVersion >= target)
-        {
-            AppendLog($"Updated from version {resume.From} to {Updater.CurrentVersionText}.");
-            _settings.UpdateFailedVersion = null;
-            _settings.UpdateFailedUtc = null;
-        }
-        else
-        {
-            AppendLog($"The update to version {resume.To} didn't install (details in logs\\update-{resume.To}.txt); " +
-                      $"still version {Updater.CurrentVersionText}. It's tried again tomorrow.");
-            _settings.UpdateFailedVersion = resume.To;
-            _settings.UpdateFailedUtc = DateTime.UtcNow;
-        }
-        _settings.Save();
-
         if (resume.Preview) StartPreview();
         if (resume.Recording)
         {
@@ -74,109 +51,25 @@ public partial class MainWindow
             HideToTray(quiet: true);
             WindowState = WindowState.Normal; // for when it's opened from the tray
         }
-    }
-
-    // ------------------------------------------------------------------ checking and downloading
-
-    private void OnUpdateTick()
-    {
-        if (_closing || _installingUpdate || _updateChecking || _updateMode == Updater.Mode.Off) return;
-        var now = DateTime.UtcNow;
-        if (_settings.AutoUpdate && now >= _nextUpdateCheckUtc)
+        else if (resume.Manual)
         {
-            _ = CheckForUpdateAsync(manual: false);
-            return;
-        }
-
-        if (_updateInstaller == null) return;
-        bool quiet = IsQuietMomentToUpdate(out var waitingFor);
-        if (_updateWaitingFor != waitingFor)
-        {
-            _updateWaitingFor = waitingFor;
-            UpdateUpdateUi();
-        }
-        if (quiet && _settings.AutoUpdate) _ = InstallUpdateAsync(manual: false);
-    }
-
-    private async Task CheckForUpdateAsync(bool manual)
-    {
-        if (_updateChecking || _installingUpdate) return;
-        _updateChecking = true;
-        _updateError = null;
-        _updateMode = Updater.GetMode();
-        UpdateUpdateUi();
-        try
-        {
-            if (_updateMode == Updater.Mode.Off) return;
-            var release = await Updater.FindNewerAsync(CancellationToken.None);
-            _lastUpdateCheckUtc = DateTime.UtcNow;
-            _nextUpdateCheckUtc = _lastUpdateCheckUtc + CheckInterval;
-            _newerRelease = release;
-            if (release == null)
-            {
-                _updateInstaller = null;
-                _ = Task.Run(() => Updater.DeleteDownloads());
-                if (manual) AppendLog($"Checked for updates: version {Updater.CurrentVersionText} is the latest.");
-                return;
-            }
-
-            var version = release.Version.ToString(3);
-            if (_updateMode != Updater.Mode.Silent)
-            {
-                if (_announcedUpdate != version)
-                {
-                    _announcedUpdate = version;
-                    AppendLog(_updateMode == Updater.Mode.NeedsAdmin
-                        ? $"Version {version} is available. The app is installed for all users, so it can't update itself: get it from {release.PageUrl}"
-                        : $"Version {version} is available: {release.PageUrl}");
-                }
-                return;
-            }
-
-            if (_updateInstaller != null && Path.GetFileName(_updateInstaller) == release.AssetName) return;
-            if (_announcedUpdate != version)
-            {
-                _announcedUpdate = version;
-                AppendLog($"Version {version} is available; downloading it.");
-            }
-            _updateInstaller = null;
-            UpdateUpdateUi();
-            _updateInstaller = await Updater.DownloadAsync(release, CancellationToken.None);
-            _updateReadySinceUtc = DateTime.UtcNow;
-            IsQuietMomentToUpdate(out _updateWaitingFor);
-            AppendLog(_settings.AutoUpdate
-                ? $"Version {version} is downloaded and checked. It installs on its own when the app isn't in use (while recording: at night); recording carries on afterwards."
-                : $"Version {version} is downloaded and checked. Click Update now on the Settings tab to install it.");
-        }
-        catch (Exception ex)
-        {
-            _updateError = ex is HttpRequestException or TaskCanceledException
-                ? "GitHub couldn't be reached"
-                : ex.Message.TrimEnd('.');
-            _nextUpdateCheckUtc = DateTime.UtcNow + RetryAfterError;
-            if (manual || _newerRelease != null) AppendLog("Update: " + _updateError + ".");
-        }
-        finally
-        {
-            _updateChecking = false;
-            UpdateUpdateUi();
+            // Download and install: back on the Updates card
+            Tabs.SelectedItem = AdvancedTab;
+            Dispatcher.InvokeAsync(() => UpdatesCardView.BringIntoView(), DispatcherPriority.Loaded);
         }
     }
 
-    // ------------------------------------------------------------------ when to install
+    // ------------------------------------------------------------------ IUpdateHost
 
     /// <summary>
     /// Installing restarts the app, so it waits until nobody is using it: no viewer, web page or message open, no
-    /// check of recordings running, the PC not used for 10 minutes (unless the window is in the tray or minimized)
-    /// and, while recording, the night (2 to 5 AM). After 3 days the night rule is dropped, after 7 the viewer, web
-    /// page and checks, so an update can't wait for ever.
+    /// check of recordings running, no other copy of the app running, the PC not used for 10 minutes (unless the window
+    /// is in the tray or minimized) and, while recording, the night (2 to 5 AM). After 3 days the night rule is dropped,
+    /// after 7 the viewer, web page and checks, so an update can't wait for ever.
     /// </summary>
-    private bool IsQuietMomentToUpdate(out string? waitingFor)
+    bool IUpdateHost.IsQuietMoment(TimeSpan waited, out string? waitingFor)
     {
-        var waited = DateTime.UtcNow - _updateReadySinceUtc;
-        if (_newerRelease != null && _settings.UpdateFailedVersion == _newerRelease.Version.ToString(3) &&
-            DateTime.UtcNow - _settings.UpdateFailedUtc < TimeSpan.FromDays(1))
-            return Waiting("tomorrow, as the last try didn't install", out waitingFor);
+        if (_closing) return Waiting("the app to close", out waitingFor);
         if (UserActivity.AnyWindowBlocked()) return Waiting("a message to be closed", out waitingFor);
         if (_stopping || _pruneRunning || _webStarting) return Waiting("the app to finish what it's doing", out waitingFor);
 
@@ -186,6 +79,7 @@ public partial class MainWindow
             if (_webServer?.InUse == true) return Waiting("nobody to be watching on the web page", out waitingFor);
             if (_detections.IsScanning) return Waiting("the check of recordings to finish", out waitingFor);
         }
+        if (Updater.OtherCopiesRunning()) return Waiting("the other copies of the app to close", out waitingFor);
 
         var idle = UserActivity.IdleTime();
         if (_recorder != null)
@@ -210,74 +104,19 @@ public partial class MainWindow
         return false;
     }
 
-    // ------------------------------------------------------------------ installing
-
-    private async Task InstallUpdateAsync(bool manual)
+    UpdateResume IUpdateHost.CaptureResume(bool manual) => new()
     {
-        var release = _newerRelease;
-        if (release == null || _updateInstaller == null || _installingUpdate || _closing) return;
-        _installingUpdate = true;
-        UpdateUpdateUi();
-        string installer;
-        try
-        {
-            installer = await Updater.DownloadAsync(release, CancellationToken.None); // checks it again
-        }
-        catch (Exception ex)
-        {
-            AppendLog("The update couldn't be used: " + ex.Message.TrimEnd('.') + ".");
-            _updateInstaller = null;
-            _installingUpdate = false;
-            _nextUpdateCheckUtc = DateTime.UtcNow + RetryAfterError;
-            UpdateUpdateUi();
-            return;
-        }
-        if (_closing || (!manual && !IsQuietMomentToUpdate(out _)))
-        {
-            _installingUpdate = false;
-            UpdateUpdateUi();
-            return;
-        }
+        Recording = _recorder != null,
+        Preview = _previewWanted,
+        Window = _hiddenToTray ? "tray" : WindowState == WindowState.Minimized ? "minimized" : "normal",
+        Viewer = _viewer == null ? "none" : _viewer.IsFullscreen ? "fullscreen" : "window",
+        Manual = manual,
+    };
 
-        var version = release.Version.ToString(3);
-        var resume = new UpdateResume
-        {
-            From = Updater.CurrentVersionText,
-            To = version,
-            Recording = _recorder != null,
-            Preview = _previewWanted,
-            Window = _hiddenToTray ? "tray" : WindowState == WindowState.Minimized ? "minimized" : "normal",
-            Viewer = _viewer == null ? "none" : _viewer.IsFullscreen ? "fullscreen" : "window",
-            Manual = manual,
-        };
-        try
-        {
-            resume.Save();
-            Directory.CreateDirectory(AppLog.Folder);
-            var log = Path.Combine(AppLog.Folder, $"update-{version}.txt");
-            Process.Start(new ProcessStartInfo(installer)
-            {
-                UseShellExecute = true,
-                WorkingDirectory = Path.GetDirectoryName(installer)!,
-                Arguments = $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /MERGETASKS=\"!ffmpeg\" /LOG=\"{log}\" " +
-                            $"/UPDATEAPP=\"{Environment.ProcessPath}\"",
-            });
-        }
-        catch (Exception ex)
-        {
-            UpdateResume.Discard();
-            AppendLog("The update couldn't be started: " + ex.Message);
-            _installingUpdate = false;
-            _settings.UpdateFailedVersion = version;
-            _settings.UpdateFailedUtc = DateTime.UtcNow;
-            _settings.Save();
-            UpdateUpdateUi();
-            return;
-        }
-
-        AppendLog($"Installing version {version}. The app closes and starts again in a moment" +
-                  (resume.Recording ? "; recording carries on." : "."));
-        // Setup waits for the app to close. Should anything keep it running, it ends anyway after 30 seconds.
+    async void IUpdateHost.CloseForUpdate()
+    {
+        _closingForUpdate = true;
+        // The installer waits for the app to close. Should anything keep it running, it ends anyway after 30 seconds.
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(30));
@@ -289,87 +128,66 @@ public partial class MainWindow
         Close();
     }
 
-    // ------------------------------------------------------------------ Settings tab
-
-    private void LoadUpdateSettingsIntoUi()
+    void IUpdateHost.Notify(string title, string text)
     {
-        _settingCheckQuietly = true;
-        try { AutoUpdateCheck.IsChecked = _settings.AutoUpdate; }
-        finally { _settingCheckQuietly = false; }
-        AboutVersionText.Text = $"Ready RTSP Viewer/Recorder, version {Updater.CurrentVersionText}";
-        ProjectLink.NavigateUri = new Uri(Updater.ProjectUrl);
-        ProjectLinkText.Text = Updater.ProjectUrl.Replace("https://", "");
+        AppendLog($"{title}: {text}");
+        // (A copy with its own settings folder, as tests use, leaves the notifications to the log.)
+        if (_tray is { Visible: true } && !Updater.SeparateCopy) _tray.ShowTip(title, text);
     }
 
-    private void AutoUpdateCheck_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_uiReady || _settingCheckQuietly) return;
-        _settings.AutoUpdate = AutoUpdateCheck.IsChecked == true;
-        _settings.Save();
-        AppendLog(_settings.AutoUpdate ? "Automatic updates turned on." : "Automatic updates turned off.");
-        if (_settings.AutoUpdate && _lastUpdateCheckUtc == null) _nextUpdateCheckUtc = DateTime.UtcNow;
-        UpdateUpdateUi();
-    }
+    void IUpdateHost.Log(string line) => AppendLog(line);
 
-    private void CheckUpdate_Click(object sender, RoutedEventArgs e) => _ = CheckForUpdateAsync(manual: true);
+    void IUpdateHost.ExitForTest() => ExitFromTray();
 
-    private void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    /// <summary>For tests: draws the Updates card to a picture, as it is on the Settings tab.</summary>
+    void IUpdateHost.RenderUpdatesCard(string file)
     {
-        if (_updateInstaller != null && _updateMode == Updater.Mode.Silent) _ = InstallUpdateAsync(manual: true);
-        else if (_newerRelease != null) OpenInBrowser(_newerRelease.PageUrl);
-    }
-
-    private void ProjectLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
-    {
-        OpenInBrowser(e.Uri.AbsoluteUri);
-        e.Handled = true;
-    }
-
-    private void OpenInBrowser(string url)
-    {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { AppendLog("Couldn't open the browser: " + ex.Message); }
-    }
-
-    private void UpdateUpdateUi()
-    {
-        if (UpdateStatusText == null) return;
-        UpdateStatusText.Text = UpdateStatusLine;
-        CheckUpdateButton.IsEnabled = !_updateChecking && !_installingUpdate && _updateMode != Updater.Mode.Off;
-        bool canInstall = _updateInstaller != null && _updateMode == Updater.Mode.Silent;
-        InstallUpdateButton.Visibility = canInstall || _newerRelease != null ? Visibility.Visible : Visibility.Collapsed;
-        InstallUpdateButton.Content = canInstall ? "Update now" : "Open the download page";
-        InstallUpdateButton.IsEnabled = !_installingUpdate && (canInstall || (_newerRelease != null && !_updateChecking));
-    }
-
-    /// <summary>Where updating stands, for the Settings tab and the web page.</summary>
-    private string UpdateStatusLine
-    {
-        get
+        if (_hiddenToTray) ShowFromTray();
+        Tabs.SelectedItem = AdvancedTab;
+        Dispatcher.InvokeAsync(() =>
         {
-            if (_updateMode == Updater.Mode.Off) return "Updates are turned off for this copy.";
-            if (_installingUpdate) return $"Installing version {_newerRelease?.Version.ToString(3)}…";
-            var newer = _newerRelease?.Version.ToString(3);
-            if (_updateChecking) return newer != null ? $"Downloading version {newer}…" : "Checking GitHub for a new version…";
-            if (newer != null)
+            UpdatesCardView.BringIntoView();
+            Dispatcher.InvokeAsync(() =>
             {
-                if (_updateMode == Updater.Mode.NeedsAdmin)
-                    return $"Version {newer} is available. The app is installed for all users, so install it from the download page.";
-                if (_updateMode == Updater.Mode.NotInstalled)
-                    return $"Version {newer} is available. This copy wasn't installed by Setup, so it can't update itself.";
-                if (_updateInstaller == null)
-                    return $"Version {newer} is available; it couldn't be downloaded yet" + (_updateError != null ? $" ({_updateError})." : ".");
-                if (!_settings.AutoUpdate) return $"Version {newer} is ready. Click Update now to install it.";
-                return _updateWaitingFor != null
-                    ? $"Version {newer} is ready and installs on its own; waiting for {_updateWaitingFor}."
-                    : $"Version {newer} is ready and installs on its own shortly.";
-            }
-            if (_updateError != null) return $"Couldn't check for a new version ({_updateError}). It's tried again later.";
-            if (_lastUpdateCheckUtc is { } checkedAt)
-                return $"Up to date (version {Updater.CurrentVersionText}), checked at {checkedAt.ToLocalTime():t}.";
-            return _settings.AutoUpdate
-                ? "Checks for a new version a minute after the app starts, then every 6 hours."
-                : "Automatic updates are off. Click Check now to look for a new version.";
-        }
+                try
+                {
+                    var card = UpdatesCardView;
+                    double w = card.ActualWidth, h = card.ActualHeight;
+                    var dpi = VisualTreeHelper.GetDpi(card);
+                    var visual = new DrawingVisual();
+                    using (var dc = visual.RenderOpen())
+                    {
+                        // (The window's backdrop isn't part of it: the theme's solid background stands in)
+                        var back = TryFindResource("SolidBackgroundFillColorBaseBrush") as Brush ?? new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x20));
+                        dc.DrawRectangle(back, null, new Rect(0, 0, w, h));
+                        dc.DrawRectangle(new VisualBrush(card), null, new Rect(0, 0, w, h));
+                    }
+                    var bitmap = new RenderTargetBitmap((int)Math.Ceiling(w * dpi.DpiScaleX), (int)Math.Ceiling(h * dpi.DpiScaleY),
+                        96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+                    bitmap.Render(visual);
+                    var png = new PngBitmapEncoder();
+                    png.Frames.Add(BitmapFrame.Create(bitmap));
+                    using (var stream = File.Create(file)) png.Save(stream);
+                    AppendLog("Test: the Updates card was drawn to " + file);
+                }
+                catch (Exception ex)
+                {
+                    AppendLog("Test: the Updates card couldn't be drawn: " + ex.Message);
+                }
+            }, DispatcherPriority.ApplicationIdle);
+        }, DispatcherPriority.Loaded);
     }
+
+    // ------------------------------------------------------------------ closing
+
+    /// <summary>As the app closes: an update that's ready goes in now (not while Windows shuts down).</summary>
+    private void UpdateAtExit()
+    {
+        if (_updates == null) return;
+        if (_closingForUpdate || _sessionEnding) _updates.Stop();
+        else _updates.InstallAtExit();
+    }
+
+    /// <summary>Where updating stands, for the web page.</summary>
+    private string UpdateStatusLine => _updates?.StatusLine ?? "";
 }

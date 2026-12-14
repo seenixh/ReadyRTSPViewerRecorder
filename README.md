@@ -95,30 +95,47 @@ removing anything.
 
 ### Updates
 
-From version 1.8.0 the app keeps itself up to date from the
-[Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases), without asking:
+New versions are published on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases).
+The **Updates** card at the bottom of the **Settings** tab shows the version, **Check for updates** (and when it
+last checked), and two switches, both on unless you turn them off:
 
-- It checks GitHub a minute after it starts and then every 6 hours. A new version is downloaded in the
-  background and checked against the SHA-256 checksum GitHub lists for it; a download that doesn't match is
-  thrown away.
-- It installs with Setup's silent install (no windows) when the app isn't in use: no viewer, web page
-  video or message open, no check of recordings running, and the PC not used for 10 minutes (straight away
-  if the window is in the tray or minimized). **While recording, it waits for the night (2 to 5 AM).** If
-  that moment doesn't come, the night rule is dropped after 3 days and the rest after 7.
-- The app closes, Setup installs the new version and starts it again, and it carries on where it was:
-  recording (in a new file, after a gap of about half a minute), the preview, the viewer, and the window in
-  the tray or minimized. Settings and recordings are kept. The Log tab says what happened.
-- If an update doesn't install, the old version starts again and the same version is tried again a day
-  later. Setup's log is in `%AppData%\RtspRecorder\logs\update-<version>.txt`.
-- **Settings tab > Updates:** turn automatic updates off, **Check now**, or **Update now** to install a
-  downloaded version straight away.
-- **Ready RTSP Viewer** (Viewer only) updates itself the same way. It installs when the PC hasn't been used for
-  10 minutes (straight away if the viewer is minimized) and it's showing the live picture rather than playing
-  a recording, then comes back as it was, full screen included. Its update settings are in the **Connection**
-  window, and its logs in `%AppData%\RtspRecorder\Viewer\logs`.
+- **Check for updates automatically:** a minute after the app starts and then about once a day. A check only asks
+  GitHub for the newest release, like opening the releases page in a browser: nothing about you, the PC, the
+  camera or the recordings is sent.
+- **Install updates by themselves:** a new version is downloaded in the background and checked: its size, the
+  SHA-256 checksum GitHub lists for it, that it's this app's installer, and that it's newer. A download that
+  doesn't match is thrown away. It's installed with nothing shown when the app isn't in use: no viewer, web
+  page video or message open, no check of recordings running, no other copy of the app running, and the PC not
+  used for 10 minutes (straight away if the window is in the tray or minimized). **While recording, it waits
+  for the night (2 to 5 AM).** If that moment doesn't come, the night rule is dropped after 3 days and the rest
+  after 7. It also goes in when you exit the app (then the app isn't started again).
+
+After an update that went in by itself, the app comes back as it was, without taking the focus from what
+you're doing. That covers recording (in a new file, after a gap of about half a minute), the preview, the
+viewer, and the window in the tray or minimized. Settings and recordings are kept, and the Log tab says what happened.
+
+When there's a new version, the card shows what's new and these buttons:
+
+- **Download and install** gets it, checks it and runs Setup, which shows its progress. The app then starts
+  again on the Updates card.
+- **Release page** opens the release on GitHub.
+- **Skip this version** means it's never installed. The next version is offered as usual.
+
+With **Install updates by themselves** off, you're told once when there's a new version (on the card and in
+the Log tab, and as a notification when the app's icon is in the notification area), and nothing is downloaded until you click **Download and install**.
+
+If an update doesn't install, the old version starts again and says so once, and the same version is tried
+again a day later. Setup's log is in `%AppData%\RtspRecorder\logs\update-<version>.txt`.
+
+- **Ready RTSP Viewer** (Viewer only) has the same card in its **Connection** window, and its logs are in
+  `%AppData%\RtspRecorder\Viewer\logs`. It installs when the PC hasn't been used for 10 minutes (straight away
+  if the viewer is minimized) and it's showing the live picture rather than playing a recording. It then comes
+  back as it was, full screen included.
 - Updating itself needs the "Only for me" install (the default). If the app was installed for all users, or
-  isn't installed by Setup, it only says on the Settings tab that a new version is available, with a button
-  to the download page.
+  isn't installed by Setup, the card says a new version is available, and **Get it from GitHub** opens the
+  release page with the installer.
+- Setup's options for updates (`/UPDATE`, `/UPDATEPID`, `/UPDATEAPP`) and a test build that doesn't touch a
+  real install (`build.ps1 -TestInstaller`) are described at the top of `installer\RtspRecorder.iss`.
 
 ## Run it without installing
 
@@ -273,7 +290,8 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
     recordings, from the next recording.
   - **Preview buffer:** how many milliseconds of video the preview and the viewer's live picture keep in
     hand. Lower means less delay, higher is smoother over a weak network. Recordings aren't affected.
-- **Updates:** see [Updates](#updates). **About** shows the version and a link to this page on GitHub.
+- **Updates:** the version, checking for updates, what's new in a new version, and links to the source code,
+  the releases and the issues page. See [Updates](#updates).
 
 ## Web page (watch and control from a browser)
 
@@ -346,8 +364,8 @@ live picture in its original quality (H.265 included), the timeline and activity
 vehicle marks, the recordings list, playing any recording, jumping, frame by frame, full screen, sound,
 **Record** and **Stop**, and checking recordings for people and vehicles. The differences:
 
-- **Connection** (bottom left) changes the recording PC or its password, and has the update settings and the
-  version. Closing the viewer closes the app.
+- **Connection** (bottom left) changes the recording PC or its password, and has the Updates card (the
+  version, updates and links). Closing the viewer closes the app.
 - The recordings stay on the recording PC: there's no folder to open, and **Open in the default player** and
   **Show in folder** aren't there. Snapshots are saved in `Pictures\Ready RTSP Viewer` on the viewer's PC.
 - Stepping back one picture at a time needs FFmpeg on the viewer's PC too (`winget install Gyan.FFmpeg`);

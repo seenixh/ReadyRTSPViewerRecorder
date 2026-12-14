@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Navigation;
 using RtspRecorder.Services;
 using RtspRecorder.Services.Remote;
 
@@ -9,32 +7,24 @@ namespace RtspRecorder;
 
 /// <summary>
 /// The viewer app's connection window: which recording PC to watch and its web page's password (first run, or the
-/// Connection button), plus updates and About, as the viewer app has no settings tab.
+/// Connection button), plus the Updates card, as the viewer app has no settings tab.
 /// </summary>
 public partial class ConnectWindow : Window
 {
-    private readonly ViewerUpdates _updates;
     private CancellationTokenSource? _work;   // connecting
     private CancellationTokenSource? _finding;
-    private bool _loading = true;
 
-    internal ConnectWindow(RemoteViewerSettings remote, string password, ViewerUpdates updates, string? problem)
+    internal ConnectWindow(RemoteViewerSettings remote, string password, UpdateManager updates, string? problem)
     {
         InitializeComponent();
-        _updates = updates;
         AddressBox.Text = remote.Address;
         PasswordBox.Password = password;
         RememberCheck.IsChecked = remote.ProtectedPassword != null || remote.Address.Length == 0;
         if (problem != null) ShowError(problem);
 
-        AutoUpdateCheck.IsChecked = updates.Auto;
-        AboutVersionText.Text = $"Ready RTSP Viewer, version {Updater.CurrentVersionText}";
-        ProjectLink.NavigateUri = new Uri(Updater.ProjectUrl);
-        ProjectLinkText.Text = Updater.ProjectUrl.Replace("https://", "");
+        // (Download and install closes this window, as the app closes for the installer)
+        UpdatesCardView.Attach(updates, viewer: true);
         LogsText.Text = "Settings and logs: " + AppSettings.SettingsFolder;
-        _updates.Changed += UpdateUpdateUi;
-        UpdateUpdateUi();
-        _loading = false;
 
         Loaded += (_, _) =>
         {
@@ -43,7 +33,6 @@ public partial class ConnectWindow : Window
         };
         Closed += (_, _) =>
         {
-            _updates.Changed -= UpdateUpdateUi;
             _work?.Cancel();
             _finding?.Cancel();
         };
@@ -168,49 +157,5 @@ public partial class ConnectWindow : Window
             AddressBox.Text = address;
             PasswordBox.Focus();
         }
-    }
-
-    // ------------------------------------------------------------------ updates and about
-
-    private void UpdateUpdateUi()
-    {
-        UpdateStatusText.Text = _updates.StatusLine;
-        CheckUpdateButton.IsEnabled = _updates.CanCheck;
-        InstallUpdateButton.Visibility = _updates.CanInstall || _updates.NewerPage != null ? Visibility.Visible : Visibility.Collapsed;
-        InstallUpdateButton.Content = _updates.CanInstall ? "Update now" : "Open the download page";
-        InstallUpdateButton.IsEnabled = !_updates.Installing;
-    }
-
-    private void AutoUpdateCheck_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        _updates.Auto = AutoUpdateCheck.IsChecked == true;
-    }
-
-    private void CheckUpdate_Click(object sender, RoutedEventArgs e) => _ = _updates.CheckAsync(manual: true);
-
-    private void InstallUpdate_Click(object sender, RoutedEventArgs e)
-    {
-        if (_updates.CanInstall)
-        {
-            _ = _updates.InstallAsync(manual: true); // (marks it as installing before this window closes)
-            if (IsVisible) DialogResult = false;
-        }
-        else if (_updates.NewerPage != null)
-        {
-            OpenInBrowser(_updates.NewerPage);
-        }
-    }
-
-    private void ProjectLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
-    {
-        OpenInBrowser(e.Uri.AbsoluteUri);
-        e.Handled = true;
-    }
-
-    private static void OpenInBrowser(string url)
-    {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { AppLog.Write("Couldn't open the browser: " + ex.Message); }
     }
 }

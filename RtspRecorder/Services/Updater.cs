@@ -1,21 +1,27 @@
+using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace RtspRecorder.Services;
 
 /// <summary>
-/// Keeps the app up to date from its GitHub releases: finds a newer release, downloads its installer and checks it
-/// against the SHA-256 checksum GitHub lists for it. Installing is done by the installer itself (see
-/// installer\RtspRecorder.iss: /UPDATEAPP), started by the main window when it's a good moment.
+/// The pieces of keeping the app up to date from its GitHub releases: which release is newest, downloading its
+/// installer and checking it (its size and SHA-256 must match what GitHub published, and it must be a newer Ready RTSP
+/// Viewer/Recorder installer). When and how one goes in is <see cref="UpdateManager"/>'s business; installing is done
+/// by the installer itself (installer\RtspRecorder.iss: /UPDATE).
 /// </summary>
-internal static partial class Updater
+internal static class Updater
 {
     public const string ProjectUrl = "https://github.com/seenixh/ReadyRTSPViewerRecorder";
+    public const string ReleasesUrl = ProjectUrl + "/releases";
+    public const string IssuesUrl = ProjectUrl + "/issues";
     private const string LatestReleaseApi = "https://api.github.com/repos/seenixh/ReadyRTSPViewerRecorder/releases/latest";
+
+    /// <summary>What an installer has to say it is to be run (the full app's and the viewer's are the same installer).</summary>
+    public const string ProductName = "Ready RTSP Viewer/Recorder";
 
     /// <summary>Only for tests: where to read the release information instead of GitHub.</summary>
     public const string FeedVariable = "RTSPRECORDER_UPDATE_URL";
@@ -24,9 +30,28 @@ internal static partial class Updater
 
     private const long MaxInstallerSize = 1L << 30;
 
-    public static Version CurrentVersion { get; } = Normalize(Assembly.GetExecutingAssembly().GetName().Version);
+    // ------------------------------------------------------------------ test copies
 
-    /// <summary>"1.8.0" (without the build's commit).</summary>
+    /// <summary>
+    /// A copy with its own settings folder (RTSPRECORDER_SETTINGS_DIR) is also how updates are tried out: it keeps its
+    /// downloads in that folder, and reads RTSPRECORDER_TEST_QUICK=1 (checks and quiet moments in seconds instead of
+    /// hours and minutes) and RTSPRECORDER_TEST_ACTION: exit (exits once an update is downloaded), install (installs a
+    /// new version as Download and install does) or render:&lt;file.png&gt; (draws the Updates card to a picture after
+    /// the first check).
+    /// </summary>
+    public static bool SeparateCopy => Environment.GetEnvironmentVariable("RTSPRECORDER_SETTINGS_DIR") is { Length: > 0 };
+
+    private static string? TestEnv(string name) =>
+        SeparateCopy && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
+
+    public static bool Quick => TestEnv("RTSPRECORDER_TEST_QUICK") == "1";
+    public static string? TestAction => TestEnv("RTSPRECORDER_TEST_ACTION");
+
+    // ------------------------------------------------------------------ this copy
+
+    public static Version CurrentVersion { get; } = Releases.Normalize(Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0));
+
+    /// <summary>"1.10.0" (without the build's commit).</summary>
     public static string CurrentVersionText { get; } =
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             .Split('+')[0] ?? CurrentVersion.ToString(3);
@@ -42,13 +67,13 @@ internal static partial class Updater
 
     public enum Mode
     {
-        /// <summary>Installed by Setup for this Windows account: updates install silently.</summary>
+        /// <summary>Installed by Setup for this Windows account: updates install without asking for anything.</summary>
         Silent,
         /// <summary>Installed by Setup for all users (Program Files): installing needs an administrator.</summary>
         NeedsAdmin,
         /// <summary>Not installed by Setup (a copied folder, a build): only tells you about new versions.</summary>
         NotInstalled,
-        /// <summary>Turned off with RTSPRECORDER_NO_UPDATE=1.</summary>
+        /// <summary>Turned off with RTSPRECORDER_NO_UPDATE=1, or the viewer run from the full app (that app updates it).</summary>
         Off,
     }
 
@@ -87,10 +112,37 @@ internal static partial class Updater
         return false;
     }
 
-    public sealed record Release(Version Version, string Tag, string PageUrl, string AssetName, Uri Download, long Size, string Sha256);
+    /// <summary>
+    /// Other copies of this same program running now (one per camera, each with its own settings folder, or the viewer
+    /// run from the full app): an update waits for them, as the installer can't replace files they're using.
+    /// </summary>
+    public static bool OtherCopiesRunning()
+    {
+        var me = Environment.ProcessPath;
+        if (me == null) return false;
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(me)))
+        {
+            using (p)
+            {
+                try
+                {
+                    if (p.Id != Environment.ProcessId && !p.HasExited &&
+                        string.Equals(p.MainModule?.FileName, me, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch
+                {
+                    // Another account's process, or it just ended: not this program's copy to wait for.
+                }
+            }
+        }
+        return false;
+    }
 
-    /// <summary>The latest release if it's newer than this version, otherwise null. Throws if GitHub can't be reached.</summary>
-    public static async Task<Release?> FindNewerAsync(CancellationToken ct)
+    // ------------------------------------------------------------------ the newest release
+
+    /// <summary>The newest release on GitHub. Throws an <see cref="UpdateException"/> with a readable message when there's none to be had.</summary>
+    public static async Task<ReleaseInfo> LatestAsync(CancellationToken ct)
     {
         var feed = Environment.GetEnvironmentVariable(FeedVariable) is { Length: > 0 } test ? test : LatestReleaseApi;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -98,147 +150,208 @@ internal static partial class Updater
         using var request = new HttpRequestMessage(HttpMethod.Get, feed);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await Http.SendAsync(request, timeout.Token).ConfigureAwait(false);
-        if ((int)response.StatusCode == 404) return null; // no release published
+        if ((int)response.StatusCode == 404) throw new UpdateException("No releases have been published yet.");
+        if ((int)response.StatusCode is 403 or 429) throw new UpdateException("GitHub asked to wait a while before checking again.");
         response.EnsureSuccessStatusCode();
-        using var json = await JsonDocument.ParseAsync(
-            await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false), cancellationToken: timeout.Token).ConfigureAwait(false);
-        var root = json.RootElement;
-
-        if (root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True) return null;
-        if (root.TryGetProperty("prerelease", out var pre) && pre.ValueKind == JsonValueKind.True) return null;
-        var tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-        if (!Version.TryParse(tag.TrimStart('v', 'V'), out var parsed)) return null;
-        var version = Normalize(parsed);
-        if (version <= CurrentVersion) return null;
-
-        var page = root.TryGetProperty("html_url", out var h) ? h.GetString() ?? ProjectUrl + "/releases" : ProjectUrl + "/releases";
-        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
-        foreach (var asset in assets.EnumerateArray())
-        {
-            var name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-            if (!InstallerName().IsMatch(name)) continue;
-            var url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-            var size = asset.TryGetProperty("size", out var s) && s.TryGetInt64(out var bytes) ? bytes : 0;
-            var digest = asset.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
-            if (url == null || !Uri.TryCreate(url, UriKind.Absolute, out var download) ||
-                (download.Scheme != Uri.UriSchemeHttps && !download.IsLoopback)) continue;
-            // Without GitHub's checksum the download can't be checked, so it isn't used.
-            if (!digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) || digest.Length != 7 + 64) continue;
-            if (size <= 0 || size > MaxInstallerSize) continue;
-            return new Release(version, tag, page, name, download, size, digest[7..].ToLowerInvariant());
-        }
-        return null;
-    }
-
-    /// <summary>Where downloaded installers are kept until they're installed.</summary>
-    public static string DownloadFolder { get; } = Path.Combine(Path.GetTempPath(), "ReadyRTSPViewerRecorder-update");
-
-    /// <summary>Downloads the release's installer (or reuses one already downloaded) and checks its checksum.</summary>
-    public static async Task<string> DownloadAsync(Release release, CancellationToken ct)
-    {
-        await FolderLock.WaitAsync(ct).ConfigureAwait(false);
+        var json = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
         try
         {
-            DeleteDownloadsLocked(release.AssetName);
-            return await DownloadLockedAsync(release, ct).ConfigureAwait(false);
+            return Releases.Parse(json) ?? throw new UpdateException("The newest release isn't one that can be installed.");
+        }
+        catch (JsonException)
+        {
+            throw new UpdateException("GitHub's answer couldn't be read.");
+        }
+    }
+
+    // ------------------------------------------------------------------ downloading
+
+    /// <summary>
+    /// Where downloaded installers wait to be installed: a folder in Windows' temporary files, or the settings folder's
+    /// Updates for a copy with its own settings folder.
+    /// </summary>
+    public static string DownloadFolder { get; } = SeparateCopy
+        ? Path.Combine(AppSettings.SettingsFolder, "Updates")
+        : Path.Combine(Path.GetTempPath(), "ReadyRTSPViewerRecorder-update");
+
+    /// <summary>The SHA-256 the release's installer must have: GitHub's own, or else the .sha256 file published with it.</summary>
+    public static async Task<string> ExpectedSha256Async(ReleaseInfo release, CancellationToken ct)
+    {
+        if (release.Installer?.Sha256 is { } sha) return sha;
+        if (release.Checksum != null && Releases.ParseSha256(await Http.GetStringAsync(release.Checksum.DownloadUrl, ct).ConfigureAwait(false)) is { } listed)
+            return listed;
+        throw new UpdateException("GitHub gave no checksum for this version, so it isn't installed from here. Use the release page.");
+    }
+
+    /// <summary>
+    /// Downloads the release's installer (or uses one already downloaded and checked) and checks it. Returns where it is.
+    /// Several copies may download at once, so each writes to a file of its own first.
+    /// </summary>
+    public static async Task<string> DownloadAsync(ReleaseInfo release, string sha256, IProgress<double>? progress, CancellationToken ct)
+    {
+        var asset = release.Installer ?? throw new UpdateException("This release has no installer to update with. Use the release page.");
+        if (asset.Size <= 0 || asset.Size > MaxInstallerSize) throw new UpdateException("GitHub lists this installer with a size that can't be right.");
+        if (!Uri.TryCreate(asset.DownloadUrl, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttps && !url.IsLoopback))
+            throw new UpdateException("The installer isn't on a secure address, so it isn't downloaded.");
+
+        Directory.CreateDirectory(DownloadFolder);
+        var path = Path.Combine(DownloadFolder, asset.Name);
+        if (File.Exists(path))
+        {
+            try
+            {
+                await Task.Run(() => Verify(path, asset.Size, sha256), ct).ConfigureAwait(false);
+                progress?.Report(1);
+                return path;
+            }
+            catch (UpdateException)
+            {
+                // Not the right file (or one being written): downloaded again.
+            }
+        }
+
+        var partial = $"{path}.{Environment.ProcessId}.part";
+        try
+        {
+            using (var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            {
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is { } length && length != asset.Size)
+                    throw new UpdateException("The download isn't the size GitHub lists. Try again.");
+                await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await using var target = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+                var buffer = new byte[1 << 16];
+                long total = 0;
+                double shown = 0;
+                int read;
+                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    total += read;
+                    if (total > asset.Size) throw new UpdateException("The download is bigger than GitHub lists. Try again.");
+                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    if ((double)total / asset.Size - shown >= 0.01)
+                    {
+                        shown = (double)total / asset.Size;
+                        progress?.Report(shown);
+                    }
+                }
+            }
+            await Task.Run(() => Verify(partial, asset.Size, sha256), ct).ConfigureAwait(false);
+            try
+            {
+                File.Move(partial, path, overwrite: true);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // Another copy finished the same download first (and may be running it): that one is used.
+                Verify(path, asset.Size, sha256);
+            }
+            progress?.Report(1);
+            return path;
         }
         finally
         {
-            FolderLock.Release();
+            TryDelete(partial);
         }
     }
 
-    // Downloading and clearing the folder never run at the same time.
-    private static readonly SemaphoreSlim FolderLock = new(1, 1);
-
-    private static async Task<string> DownloadLockedAsync(Release release, CancellationToken ct)
+    /// <summary>Only a complete, untampered, newer Ready RTSP Viewer/Recorder installer gets run.</summary>
+    public static void Verify(string file, long size, string sha256)
     {
-        Directory.CreateDirectory(DownloadFolder);
-        var path = Path.Combine(DownloadFolder, release.AssetName);
-        if (File.Exists(path) && new FileInfo(path).Length == release.Size &&
-            await Sha256Async(path, ct).ConfigureAwait(false) == release.Sha256)
-            return path;
-
-        var partial = path + ".part";
-        try
+        if (size > 0 && new FileInfo(file).Length != size) throw new UpdateException("The download is incomplete. Try again.");
+        using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
         {
-            await DownloadToAsync(release, partial, ct).ConfigureAwait(false);
+            if (!Convert.ToHexString(SHA256.HashData(stream)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
+                throw new UpdateException("The download doesn't match GitHub's checksum, so it wasn't used.");
         }
-        catch
-        {
-            try { File.Delete(partial); }
-            catch { /* removed next time */ }
-            throw;
-        }
-        File.Move(partial, path, overwrite: true);
-        return path;
+        var info = FileVersionInfo.GetVersionInfo(file);
+        // (An installer's version strings are padded with spaces.)
+        if (!string.Equals(info.ProductName?.Trim(), ProductName, StringComparison.Ordinal))
+            throw new UpdateException($"The downloaded file isn't a {ProductName} installer.");
+        var v = new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart);
+        if (v <= CurrentVersion)
+            throw new UpdateException($"The downloaded installer is version {Releases.Text(v)}, which isn't newer than this one ({CurrentVersion.ToString(3)}).");
     }
 
-    private static async Task DownloadToAsync(Release release, string partial, CancellationToken ct)
-    {
-        using (var response = await Http.GetAsync(release.Download, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
-        {
-            response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength is { } length && length != release.Size)
-                throw new InvalidDataException("The download isn't the size GitHub lists");
-            await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await using var target = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[1 << 16];
-            long total = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                total += read;
-                if (total > release.Size) throw new InvalidDataException("The download is bigger than GitHub lists");
-                hash.AppendData(buffer, 0, read);
-                await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-            }
-            if (total != release.Size) throw new InvalidDataException("The download was cut short");
-            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != release.Sha256)
-                throw new InvalidDataException("The download doesn't match GitHub's checksum, so it wasn't used");
-        }
-    }
-
-    /// <summary>Removes downloaded installers except <paramref name="keep"/> (ones still in use are left for next time).</summary>
-    public static void DeleteDownloads(string? keep = null)
-    {
-        FolderLock.Wait();
-        try { DeleteDownloadsLocked(keep); }
-        finally { FolderLock.Release(); }
-    }
-
-    private static void DeleteDownloadsLocked(string? keep)
+    /// <summary>
+    /// Installers of versions that are in now (or older), and downloads that were cut off (an hour old: another copy
+    /// may still be writing a newer one).
+    /// </summary>
+    public static void CleanUp()
     {
         try
         {
             if (!Directory.Exists(DownloadFolder)) return;
             foreach (var file in Directory.EnumerateFiles(DownloadFolder))
             {
-                if (keep != null && string.Equals(Path.GetFileName(file), keep, StringComparison.OrdinalIgnoreCase)) continue;
-                try { File.Delete(file); }
-                catch { /* still running or in use */ }
+                var name = Path.GetFileName(file);
+                bool stale = name.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
+                    ? DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1)
+                    : VersionOf(name) is not { } v || v <= CurrentVersion;
+                if (stale) TryDelete(file);
             }
             if (!Directory.EnumerateFileSystemEntries(DownloadFolder).Any()) Directory.Delete(DownloadFolder);
         }
         catch
         {
-            // Tried again later.
+            // Tried again next time.
         }
     }
 
-    private static async Task<string> Sha256Async(string path, CancellationToken ct)
+    /// <summary>"ReadyRTSPViewerRecorder-1.10.0-Setup.exe" → 1.10.0.</summary>
+    private static Version? VersionOf(string name)
     {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
-        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
+        if (!name.StartsWith(Releases.InstallerPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+        var rest = name[Releases.InstallerPrefix.Length..];
+        int end = rest.IndexOf("-Setup", StringComparison.OrdinalIgnoreCase);
+        return end > 0 ? Releases.ParseVersion(rest[..end]) : null;
     }
 
-    private static Version Normalize(Version? v) =>
-        v == null ? new Version(0, 0, 0) : new Version(v.Major, v.Minor, Math.Max(0, v.Build));
+    private static void TryDelete(string file)
+    {
+        try { File.Delete(file); }
+        catch { /* still in use: removed next time */ }
+    }
 
-    [GeneratedRegex(@"^ReadyRTSPViewerRecorder-\d+(\.\d+){1,3}-Setup\.exe$", RegexOptions.IgnoreCase)]
-    private static partial Regex InstallerName();
+    // ------------------------------------------------------------------ the installer at work
+
+    /// <summary>True while the installer an update started (by its process ID) is still at work.</summary>
+    public static bool InstallerRunning(int pid)
+    {
+        if (pid <= 0) return false;
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return !p.HasExited && p.ProcessName.StartsWith(Releases.InstallerPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The app was opened while an update it started is still installing (one that runs as the app exits): waits for
+    /// that to finish (a few seconds, at most 3 minutes), so it doesn't run from files being replaced.
+    /// </summary>
+    public static void WaitForInstaller()
+    {
+        try
+        {
+            var settings = AppSettings.Load();
+            if (settings.UpdateInstalling == null || !InstallerRunning(settings.UpdateInstallerPid)) return;
+            using var setup = Process.GetProcessById(settings.UpdateInstallerPid);
+            setup.WaitForExit(TimeSpan.FromMinutes(3));
+        }
+        catch
+        {
+            // It's finished.
+        }
+    }
 }
+
+/// <summary>A problem with an update, said in words that can be shown as they are.</summary>
+internal sealed class UpdateException(string message) : Exception(message);
 
 /// <summary>
 /// What the app was doing when it closed to update, so it can carry on after restarting (saved in the settings
@@ -254,7 +367,7 @@ internal sealed class UpdateResume
     public string Window { get; set; } = "normal";
     /// <summary>"none", "window" or "fullscreen".</summary>
     public string Viewer { get; set; } = "none";
-    /// <summary>Started with Update now (the window comes back in front), not on its own.</summary>
+    /// <summary>Started with Download and install (the window comes back in front, on the Updates card), not on its own.</summary>
     public bool Manual { get; set; }
     public DateTime SavedUtc { get; set; }
 

@@ -89,6 +89,67 @@ public static class WindowActivation
         }
     }
 
+    /// <summary>
+    /// For a window that came back by itself after an update (shown without activating it, minimized or not): keeps
+    /// the focus with the window that had it. The video view gives its window the focus as it loads, which Windows
+    /// allows at times (updates go in when the PC isn't in use). For the first seconds the focus is handed back, unless
+    /// you click one of the app's windows or switch to another program; a window that isn't minimized stays just behind.
+    /// <paramref name="front"/> is <see cref="Foreground"/> from before the window was shown (it can take the focus
+    /// as it's shown).
+    /// </summary>
+    public static void KeepFocusElsewhere(Window window, IntPtr front, TimeSpan forHowLong)
+    {
+        if (front == IntPtr.Zero || !IsWindow(front) || !IsWindowVisible(front)) return;
+        GetWindowThreadProcessId(front, out uint frontProcess);
+        if (frontProcess == (uint)Environment.ProcessId) return;
+
+        var started = DateTime.UtcNow;
+        bool clicked = false;
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        void OnInput(object? sender, System.Windows.Input.PreProcessInputEventArgs e)
+        {
+            if (e.StagingItem.Input.RoutedEvent == System.Windows.Input.Mouse.PreviewMouseDownEvent) clicked = true;
+        }
+        void Stop(string why)
+        {
+            timer.Stop();
+            System.Windows.Input.InputManager.Current.PreProcessInput -= OnInput;
+            if (Updater.SeparateCopy) AppLog.Write("Test: focus guard ended (" + why + ").");
+        }
+        System.Windows.Input.InputManager.Current.PreProcessInput += OnInput;
+        timer.Tick += (_, _) =>
+        {
+            if (clicked) { Stop("a window of the app was clicked"); return; }
+            if (DateTime.UtcNow - started > forHowLong) { Stop("time's up"); return; }
+            if (!IsWindow(front) || !IsWindowVisible(front)) { Stop("the window in front closed"); return; }
+            if (!HandBack()) Stop("another program came forward");
+        };
+
+        // False once a window of another program is in front.
+        bool HandBack()
+        {
+            var now = GetForegroundWindow();
+            if (now != front && now != IntPtr.Zero)
+            {
+                GetWindowThreadProcessId(now, out uint nowProcess);
+                if (nowProcess != (uint)Environment.ProcessId) return false;
+                bool back = SetForegroundWindow(front);
+                if (Updater.SeparateCopy) AppLog.Write($"Test: a window of the app took the focus; handed back: {back}.");
+            }
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd != IntPtr.Zero && window.WindowState != WindowState.Minimized
+                && (GetWindowLongPtr(front, -20).ToInt64() & 0x8) == 0) // (not behind a window that's always on top)
+                SetWindowPos(hwnd, front, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE);
+            return true;
+        }
+
+        HandBack();
+        timer.Start();
+    }
+
+    /// <summary>The window in front (of any program).</summary>
+    public static IntPtr Foreground() => GetForegroundWindow();
+
     private const uint GW_HWNDNEXT = 2;
     private const uint GW_OWNER = 4;
     private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOACTIVATE = 0x10, SWP_NOOWNERZORDER = 0x200;
@@ -101,6 +162,8 @@ public static class WindowActivation
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);

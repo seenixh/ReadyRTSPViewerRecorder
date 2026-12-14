@@ -88,11 +88,12 @@ public partial class MainWindow : Window
     private bool _settingCheckQuietly; // the app is changing a checkbox itself; don't treat it as the user's choice
     private DateTime? _lastPrune;
 
-    internal MainWindow(bool autoStartRequested, UpdateResume? resume = null)
+    internal MainWindow(bool autoStartRequested, UpdateResume? resume = null, bool restartedByUpdate = false)
     {
         InitializeComponent();
         _autoStartRequested = autoStartRequested;
         _resume = resume;
+        _restartedByUpdate = restartedByUpdate;
         _settings = AppSettings.Load();
 
         _libVlc = new LibVLC("--no-video-title-show", "--no-snapshot-preview");
@@ -216,7 +217,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _uiTimer.Stop();
-        _updateTimer?.Stop();
+        UpdateAtExit();
         _overlaySaveTimer.Stop();
         _settings.Overlay.Changed -= OnOverlayChanged;
         PreviewOverlay.Settings = null;
@@ -240,6 +241,7 @@ public partial class MainWindow : Window
     public void StopRecordingForShutdown()
     {
         _exitRequested = true; // don't hide to the tray while Windows is shutting down
+        _sessionEnding = true;  // (nor install an update)
         var recorder = _recorder;
         if (recorder == null) return;
         AppendLog("Windows is shutting down; finishing the current recording.");
@@ -282,7 +284,6 @@ public partial class MainWindow : Window
         SettingsPathText.Text = $"Settings: {AppSettings.SettingsFolder}\nLogs: {AppLog.Folder}\n" +
                                 "The stream URL and password are stored encrypted for your Windows account.";
         LoadWebSettingsIntoUi();
-        LoadUpdateSettingsIntoUi();
     }
 
     private void SaveSettingsFromUi()
