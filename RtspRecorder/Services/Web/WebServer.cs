@@ -32,6 +32,8 @@ internal sealed class WebServer : IAsyncDisposable
     private readonly JpegLiveStream _jpegLive;
     private readonly Dictionary<string, (byte[] Bytes, string Type)> _files;
     private readonly SemaphoreSlim _playbacks = new(8);
+    private readonly SemaphoreSlim _clips = new(1, 1);
+    private readonly Dictionary<string, (string Path, string Name, DateTime At)> _readyClips = new(StringComparer.Ordinal);
     private WebApplication? _web;
 
     // The recordings folder, looked at again every few seconds.
@@ -120,6 +122,7 @@ internal sealed class WebServer : IAsyncDisposable
             await _web.DisposeAsync().ConfigureAwait(false);
             _web = null;
         }
+        lock (_readyClips) ForgetOldClips(all: true);
     }
 
     /// <summary>The addresses a phone or computer on the home network can open the page at.</summary>
@@ -278,6 +281,8 @@ internal sealed class WebServer : IAsyncDisposable
         web.MapGet("/api/live.mjpg", (RequestDelegate)(context => _jpegLive.ServeAsync(context)));
         web.MapGet("/api/play.mp4", (RequestDelegate)PlayAsync);
         web.MapGet("/api/download", (RequestDelegate)DownloadAsync);
+        web.MapGet("/api/picture", (RequestDelegate)PictureAsync);
+        web.MapGet("/api/clip", (RequestDelegate)ClipAsync);
 
         web.MapGet("/{**path}", (RequestDelegate)ServePageFileAsync);
     }
@@ -381,7 +386,9 @@ internal sealed class WebServer : IAsyncDisposable
         {
             var events = (_app.EventsFor(f.Path) ?? [])
                 .Where(e => _app.Shows(e.Category))
-                .Select(e => new WebEvent(Category(e.Category), Math.Round(e.Start, 2), Math.Round(e.End, 2), Math.Max(1, e.Count)))
+                .Select(e => new WebEvent(Category(e.Category), Math.Round(e.Start, 2), Math.Round(e.End, 2), Math.Max(1, e.Count),
+                    Math.Round(Thumbnails.TimeOf(e), 2),
+                    Thumbnails.BoxOf(e) is { } b ? [Math.Round(b.X, 4), Math.Round(b.Y, 4), Math.Round(b.W, 4), Math.Round(b.H, 4)] : null))
                 .ToList();
             var summary = DetectionStore.Summary(_app.EventsFor(f.Path) ?? [], _app.Shows);
             files.Add(new WebFile(Path.GetFileName(f.Path), WebTime.Ms(f.Start), WebTime.Ms(f.End), f.Size, f.Active,
@@ -509,6 +516,154 @@ internal sealed class WebServer : IAsyncDisposable
         // FileShare.ReadWrite: the file being recorded can be downloaded too (what's there so far).
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, useAsync: true);
         await Results.File(stream, type, inline ? null : Path.GetFileName(path), enableRangeProcessing: true).ExecuteAsync(context).ConfigureAwait(false);
+    }
+
+    /// <summary>A small picture of a find (file, t = seconds into it, b = x,y,w,h of what was found), made once and kept.</summary>
+    private async Task PictureAsync(HttpContext context)
+    {
+        if (await RecordingPathAsync(context).ConfigureAwait(false) is not { } path) return;
+        if (await _app.FfmpegAsync().ConfigureAwait(false) is not { } ffmpeg)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status503ServiceUnavailable, "FFmpeg isn't installed on the PC.").ConfigureAwait(false);
+            return;
+        }
+        var query = context.Request.Query;
+        if (!double.TryParse(query["t"], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ||
+            !double.IsFinite(seconds) || seconds < 0 || seconds > 7 * 24 * 3600)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "Which moment?").ConfigureAwait(false);
+            return;
+        }
+        NormBox? box = null;
+        var parts = query["b"].ToString().Split(',');
+        if (parts.Length == 4)
+        {
+            var v = new double[4];
+            bool ok = true;
+            for (int i = 0; i < 4 && ok; i++)
+                ok = double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out v[i]) && v[i] >= 0 && v[i] <= 1;
+            if (ok && v[2] > 0 && v[3] > 0) box = new NormBox((float)v[0], (float)v[1], (float)v[2], (float)v[3]);
+        }
+
+        var jpeg = await Thumbnails.GetAsync(ffmpeg, path, seconds, box, context.RequestAborted).ConfigureAwait(false);
+        if (jpeg == null)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status404NotFound, "There's no picture of that moment.").ConfigureAwait(false);
+            return;
+        }
+        // The same moment always gives the same picture: the browser may keep it (only for this signed-in browser).
+        context.Response.Headers.CacheControl = "private, max-age=604800";
+        context.Response.ContentType = "image/jpeg";
+        context.Response.ContentLength = jpeg.Length;
+        await context.Response.Body.WriteAsync(jpeg, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Saves from..to (ms, PC clock as UTC) as one MP4 and downloads it. With ready=1 (the web page) it answers once
+    /// the clip is made, with an address to download it from (id=…), so the page can say what went wrong.
+    /// </summary>
+    private async Task ClipAsync(HttpContext context)
+    {
+        var query = context.Request.Query;
+        if (query["id"].ToString() is { Length: > 0 } id)
+        {
+            await ServeReadyClipAsync(context, id).ConfigureAwait(false);
+            return;
+        }
+        bool ready = query["ready"] == "1";
+        if (!long.TryParse(query["from"], out var fromMs) || !long.TryParse(query["to"], out var toMs) || toMs <= fromMs)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, "Which part?").ConfigureAwait(false);
+            return;
+        }
+        var from = WebTime.FromMs(fromMs);
+        var to = WebTime.FromMs(toMs);
+        if (to - from > ClipMaker.Longest)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status400BadRequest,
+                $"A clip can be up to {ClipMaker.Longest.TotalMinutes:0} minutes long.").ConfigureAwait(false);
+            return;
+        }
+        if (await _app.FfmpegAsync().ConfigureAwait(false) is not { } ffmpeg)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status503ServiceUnavailable, "FFmpeg isn't installed on the PC.").ConfigureAwait(false);
+            return;
+        }
+        var (sources, fileName) = await _app.ClipSourcesAsync(from, to).ConfigureAwait(false);
+        var parts = ClipMaker.PartsFor(sources, from, to);
+        if (parts.Count == 0)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status404NotFound, "Nothing was recorded then.").ConfigureAwait(false);
+            return;
+        }
+
+        // One clip at a time (each copies up to an hour of video).
+        if (!await _clips.WaitAsync(TimeSpan.FromSeconds(30), context.RequestAborted).ConfigureAwait(false))
+        {
+            await WriteErrorAsync(context, StatusCodes.Status503ServiceUnavailable, "Another clip is being made. Try again in a moment.").ConfigureAwait(false);
+            return;
+        }
+        var temp = Path.Combine(Path.GetTempPath(), $"rrvr-clip-{Guid.NewGuid():N}.mp4");
+        try
+        {
+            var error = await ClipMaker.SaveAsync(ffmpeg, parts, temp, context.RequestAborted).ConfigureAwait(false);
+            if (error != null)
+            {
+                await WriteErrorAsync(context, StatusCodes.Status500InternalServerError, "Couldn't make the clip. " + error).ConfigureAwait(false);
+                return;
+            }
+            _app.Log($"Web: clip {fileName} ({(to - from).TotalSeconds:0} s) downloaded by {Who(context)}.");
+            if (ready)
+            {
+                var key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+                lock (_readyClips)
+                {
+                    ForgetOldClips();
+                    _readyClips[key] = (temp, fileName, DateTime.UtcNow);
+                }
+                temp = ""; // kept until downloaded
+                await WriteJsonAsync(context, new { url = "/api/clip?id=" + key, name = fileName }).ConfigureAwait(false);
+                return;
+            }
+            // Deleted once sent (or if the download stops).
+            var stream = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 64 * 1024,
+                FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            await Results.File(stream, "video/mp4", fileName).ExecuteAsync(context).ConfigureAwait(false);
+        }
+        finally
+        {
+            _clips.Release();
+            try { if (temp.Length > 0 && File.Exists(temp)) File.Delete(temp); } catch { /* deleted when closed */ }
+        }
+    }
+
+    private async Task ServeReadyClipAsync(HttpContext context, string id)
+    {
+        (string Path, string Name, DateTime At) clip;
+        lock (_readyClips)
+        {
+            if (!_readyClips.Remove(id, out clip) || !File.Exists(clip.Path))
+                clip = default;
+        }
+        if (clip.Path == null)
+        {
+            await WriteErrorAsync(context, StatusCodes.Status404NotFound, "That clip isn't there any more. Make it again.").ConfigureAwait(false);
+            return;
+        }
+        var stream = new FileStream(clip.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 64 * 1024,
+            FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        await Results.File(stream, "video/mp4", clip.Name).ExecuteAsync(context).ConfigureAwait(false);
+    }
+
+    /// <summary>Clips made but never downloaded: deleted after 15 minutes (and when the web page stops).</summary>
+    private void ForgetOldClips(bool all = false)
+    {
+        foreach (var (key, clip) in _readyClips.ToList())
+        {
+            if (!all && DateTime.UtcNow - clip.At < TimeSpan.FromMinutes(15)) continue;
+            _readyClips.Remove(key);
+            try { File.Delete(clip.Path); } catch { /* temp folder */ }
+        }
     }
 
     // ------------------------------------------------------------------ the page itself

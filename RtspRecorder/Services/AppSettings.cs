@@ -75,6 +75,15 @@ public sealed class AppSettings
     // --- Deleting old recordings ---
     public bool PruneEnabled { get; set; }
     public int PruneDays { get; set; } = 30;
+    /// <summary>Also delete the oldest recordings when the drive has less free space than <see cref="KeepFreeGb"/>.</summary>
+    public bool KeepFreeEnabled { get; set; }
+    public int KeepFreeGb { get; set; } = 20;
+
+    // --- Keep only activity ---
+    /// <summary>Keep only the parts of finished recordings where something was found (see ActivityTrimmer).</summary>
+    public bool KeepOnlyActivity { get; set; }
+    /// <summary>Seconds kept before and after each.</summary>
+    public int KeepActivityPadding { get; set; } = 15;
 
     // --- Viewer window ---
     /// <summary>0–125 %, like VLC (above 100 % amplifies).</summary>
@@ -92,6 +101,9 @@ public sealed class AppSettings
 
     // --- Finding people and vehicles ---
     public DetectionSettings Detection { get; set; } = new();
+
+    // --- Alerts when something is found ---
+    public AlertSettings Alerts { get; set; } = new();
 
     // --- Watching and controlling the app from a web browser ---
     public WebAccessSettings Web { get; set; } = new();
@@ -146,6 +158,11 @@ public sealed class AppSettings
                 settings.UseTcp = null;
                 settings.Overlay ??= new OverlaySettings();
                 settings.Detection ??= new DetectionSettings();
+                settings.Detection.IgnoreAreas ??= [];
+                settings.Alerts ??= new AlertSettings();
+                settings.Alerts.QuietMinutes = Math.Clamp(settings.Alerts.QuietMinutes, 0, 1440);
+                settings.KeepFreeGb = Math.Clamp(settings.KeepFreeGb, 1, 100_000);
+                settings.KeepActivityPadding = Math.Clamp(settings.KeepActivityPadding, 3, 300);
                 settings.Web ??= new WebAccessSettings();
                 settings.Remote ??= new RemoteViewerSettings();
                 settings.Detection.Sensitivity = Math.Clamp(settings.Detection.Sensitivity, 0, 2);

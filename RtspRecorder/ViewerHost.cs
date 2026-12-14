@@ -89,6 +89,17 @@ internal interface IViewerHost
     bool Shows(DetectionCategory category);
     void ScanForDetections(RecordingFile file);
 
+    /// <summary>A small picture (JPEG) of what was found, for the Activity list; null if there's none (yet).</summary>
+    Task<byte[]?> PictureAsync(RecordingFile file, DetectedEvent found, CancellationToken ct);
+
+    // ---------------------------------------------------------------- clips
+
+    /// <summary>Where clips are saved (for the Save clip window).</summary>
+    string ClipFolder { get; }
+
+    /// <summary>Saves <paramref name="from"/>..<paramref name="to"/> as a clip: where it went, or why not.</summary>
+    Task<(string? Path, string? Error)> SaveClipAsync(DateTime from, DateTime to, CancellationToken ct);
+
     // ---------------------------------------------------------------- snapshots, shortcuts, log
 
     string SnapshotFolder { get; }

@@ -302,12 +302,12 @@ public partial class MainWindow
         var url = RtspUrl.Normalize(UrlBox.Text);
         string? host = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : null;
 
-        bool low = false;
+        bool low = _diskLow;
         try
         {
             var root = Path.GetPathRoot(Path.GetFullPath(RecordingsFolder));
             if (!string.IsNullOrEmpty(root) && !root.StartsWith(@"\\", StringComparison.Ordinal))
-                low = new DriveInfo(root).AvailableFreeSpace < 2L * 1024 * 1024 * 1024;
+                low |= new DriveInfo(root).AvailableFreeSpace < LowDisk;
         }
         catch
         {
@@ -450,6 +450,9 @@ public partial class MainWindow
             main.RecordingsFolder,
             main._recorder != null,
             main._sessionFiles.Select(f => new SessionFile(f.Path, f.Started, f.Ended, f.IsActive)).ToList())).Task;
+
+        public Task<(IReadOnlyList<ClipMaker.Source> Sources, string FileName)> ClipSourcesAsync(DateTime from, DateTime to) =>
+            Ui.InvokeAsync(() => ((IReadOnlyList<ClipMaker.Source>)main.ClipSources(), ClipMaker.FileName(main.FilePrefix, from))).Task;
 
         public Task<string?> StartRecordingAsync(string who) => Ui.InvokeAsync(() =>
         {

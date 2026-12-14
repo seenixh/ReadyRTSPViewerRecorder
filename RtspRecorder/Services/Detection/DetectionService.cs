@@ -37,6 +37,18 @@ public sealed class DetectionService : IDisposable, IDetectionView
     /// <summary><see cref="Status"/> or <see cref="ScanStatus"/> changed.</summary>
     public event Action? StatusChanged;
 
+    /// <summary>
+    /// Something new was found in the recording being made (a person, vehicle or animal starting to move, outside the
+    /// areas to ignore): what alerts are sent for. Not raised when checking recordings afterwards.
+    /// </summary>
+    public event Action<string, DetectedEvent>? Found;
+
+    /// <summary>
+    /// A recording has been checked as far as it goes: <c>Complete</c> when the whole of it was (not stopped part way),
+    /// <c>Live</c> when it was followed while being recorded.
+    /// </summary>
+    public event Action<DetectionFinished>? Finished;
+
     /// <summary>What to look for. Applies to recordings checked from now on.</summary>
     public DetectionOptions Options
     {
@@ -88,10 +100,19 @@ public sealed class DetectionService : IDisposable, IDetectionView
     public IReadOnlyList<DetectedEvent>? EventsFor(string videoPath)
     {
         Work? work;
-        lock (_lock) _working.TryGetValue(videoPath, out work);
+        DetectionOptions options;
+        lock (_lock)
+        {
+            _working.TryGetValue(videoPath, out work);
+            options = _options;
+        }
         if (work != null)
         {
-            lock (work) return work.Tracker?.Events.Select(e => e with { }).ToList() ?? (IReadOnlyList<DetectedEvent>)[];
+            lock (work)
+            {
+                return work.Tracker?.Events.Where(e => !options.IsIgnored(e.Box)).Select(e => e with { }).ToList()
+                       ?? (IReadOnlyList<DetectedEvent>)[];
+            }
         }
 
         DetectionFile? file;
@@ -103,7 +124,10 @@ public sealed class DetectionService : IDisposable, IDetectionView
                 _saved[videoPath] = file;
             }
         }
-        return file?.Events;
+        // Areas to ignore also hide what was found there before they were chosen (it's kept: removing the area
+        // brings it back).
+        if (file == null || options.Ignore.Count == 0) return file?.Events;
+        return file.Events.Where(e => !options.IsIgnored(e.Box)).ToList();
     }
 
     /// <summary>The results for this recording are in memory already (<see cref="EventsFor"/> won't read the disk).</summary>
@@ -262,6 +286,8 @@ public sealed class DetectionService : IDisposable, IDetectionView
 
             bool changed = false;
             tracker.EventChanged += _ => changed = true;
+            var started = new List<DetectedEvent>();
+            if (work.Live) tracker.EventStarted += e => started.Add(e);
             double next = 0, lastSave = 0;
             while (!ct.IsCancellationRequested)
             {
@@ -283,7 +309,15 @@ public sealed class DetectionService : IDisposable, IDetectionView
                         close = close.Select(d => d with { Motion = closeUpMeter.MotionIn(d.Box) }).ToList();
                         found = ObjectDetector.WithCloseUp(found, close, closeUpArea!.Value);
                     }
+                    // Nothing that stands in an area to ignore (a busy street) is followed or marked.
+                    if (options.Ignore.Count > 0) found = found.Where(d => !options.IsIgnored(d.Box)).ToList();
                     lock (work) tracker.Add(frame.Seconds, found);
+                    if (started.Count > 0)
+                    {
+                        var news = started.Select(e => e with { }).ToList();
+                        started.Clear();
+                        foreach (var e in news) Found?.Invoke(path, e);
+                    }
                     next = frame.Seconds + 1 / fps;
                     frames++;
 
@@ -326,6 +360,9 @@ public sealed class DetectionService : IDisposable, IDetectionView
                 if (!anyLive) SetStatus("");
             }
             Changed?.Invoke(path);
+            bool saved;
+            lock (work) saved = work.Tracker != null;
+            if (saved) Finished?.Invoke(new DetectionFinished(path, work.Live, complete));
         }
     }
 
@@ -419,3 +456,6 @@ public sealed class DetectionService : IDisposable, IDetectionView
         public Action<double>? Progress { get; set; }
     }
 }
+
+/// <summary>A recording has been checked as far as it goes (see <see cref="DetectionService.Finished"/>).</summary>
+public sealed record DetectionFinished(string Path, bool Live, bool Complete);

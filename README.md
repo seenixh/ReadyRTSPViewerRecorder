@@ -5,7 +5,8 @@ starting a new file at an interval you choose. A large DVR-style viewer replays 
 vehicles and animals that move are marked on its timeline, found on your own PC. A web page lets you watch
 and control it from a phone, tablet or another computer on your home network, the "Viewer only"
 installation (Ready RTSP Viewer) puts the full viewer on other PCs, and the app keeps itself up to date from
-this page's releases.
+this page's releases. It can also alert you on the PC or your phone when something is found, save any part of
+the recordings as a clip, and keep the drive from filling up.
 
 **Download:** the installer is on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest).
 
@@ -16,9 +17,9 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ![The main window: the stream address, a live preview of a front-door camera, the recording status and the Recording tab's settings](docs/main-window.jpg)
 
-![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the recordings list shows what was found in each](docs/viewer.jpg)
+![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the Activity list shows a picture of each find](docs/viewer.jpg)
 
-![The web page in a browser: a city-street recording paused at a mark, the timeline with the marks, and the Activity list](docs/web-page.jpg)
+![The web page in a browser: a city-street recording paused at a mark, the timeline with the marks, and the Activity list with a picture of each find and a button to save it as a clip](docs/web-page.jpg)
 
 ![The Detection tab beside a city-street camera: looking for people and vehicles while recording, which kinds to mark, and the sensitivity](docs/detection-tab.jpg)
 
@@ -28,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.10.1-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.11.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -64,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.10.1-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.11.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -179,7 +180,37 @@ libraries. After that it starts in about a second.
      (`anything_YYYY-MM-DD_HH-MM-SS.mp4/.mkv/.ts`) directly in the recordings folder are deleted. Other
      files and sub-folders are never touched. A file's age counts from when it finished recording. This
      setting can be changed while recording.
+   - **Also delete the oldest recordings when the drive has less free space than N GB** (off by default):
+     whenever the drive with the recordings folder has less free space than that, the oldest recordings are
+     deleted, without asking, until there's that much free again. It's checked when the app starts and every
+     minute. The same files as above are deleted, and only those; the recording being made never is. Use it
+     on its own or together with the age limit.
+   - **Keep only activity** (off by default): see [Keep only activity](#keep-only-activity) below.
 4. Click **Start recording**.
+
+When the drive has less than 2 GB free, or less than you chose to keep free with nothing left to delete, the
+free space turns red, a warning shows under it, and an alert is sent if [alerts](#alerts) are on. The web
+page's Status tab shows the same.
+
+### Keep only activity
+
+Recording only when something moves can miss the start of it, or all of it if detection guesses wrong. So
+this works the other way round: every file is still recorded whole and checked for people, vehicles and
+animals as it's recorded. Once a file is finished and checked to the end, only the parts where something was
+found are kept, each as a file of its own (with **N seconds before and after**, 15 by default), and the rest
+is deleted, without asking. A file where nothing was found is deleted.
+
+- It needs detection on (Detection tab), and only the kinds ticked there count. Something in an
+  [area to ignore](#detection-tab-people-and-vehicles-on-the-timeline) counts as nothing found.
+- A file that's mostly activity is kept whole. So is one with less than 30 seconds without activity, since
+  cutting it would save little.
+- Each part keeps its marks, and is named after the time it starts, so it sits in the lists and the timeline
+  where it was. The cut is a copy of the recorded video (no re-encoding), so each part starts at the
+  camera's keyframe just before.
+- A file that wasn't checked to the end (the app was closed while recording, or detection was off) is kept
+  whole. So are files recorded before it was turned on.
+- Anything detection misses is gone for good. Recording everything, with the marks to find things, is the
+  safer choice, so it's off unless you turn it on.
 
 While recording, **Next file in** on the recording card counts down to the next new file. It turns yellow
 80 % of the way through the file and red at 90 %. The viewer shows the same countdown.
@@ -248,6 +279,12 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
 - **The lists** show what was found in each recording, e.g. "2 people, 1 vehicle".
 - **Where it's kept:** in a `Detections` folder inside the recordings folder, one small file per recording.
   It's deleted along with its recording (including by automatic deletion).
+- **Areas to ignore:** **Choose areas…** shows a picture from the camera (or the newest recording). Drag boxes
+  over the parts where you don't want marks, such as a busy street or a neighbour's driveway, and click an
+  area to remove it. Something counts as in an area when it stands in it (the bottom of it is there). Nothing
+  there is marked, alerted about or kept by Keep only activity. It applies straight away, also to the marks
+  already on the timeline; they're only hidden, so they come back if you remove the area. **Remove all**
+  marks things anywhere again.
 - **Privacy:** the video is analysed on this PC; it isn't uploaded anywhere.
 - **Limits:** a car hidden for most of the short time it moves (crossing behind the pillar and the parked
   cars in a second or two) can still be missed, and so can very small, distant people: the picture is
@@ -258,7 +295,32 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
 
 In the viewer, hover over a mark to see what it was and when, and click it to watch from just before. The
 **‹** and **›** buttons by the summary above the timeline (or Ctrl+← / Ctrl+→) jump to the previous or next
-one. For a recording that hasn't been checked, the viewer offers **Find people and vehicles**.
+one. For a recording that hasn't been checked, the viewer offers **Find people and vehicles**. The viewer's
+and the web page's **Activity** lists show a small picture of each find.
+
+### Alerts
+
+Off by default. At the bottom of the Detection tab:
+
+- **Show a Windows notification:** a notification from the tray icon (which then shows even if the app
+  doesn't close to the tray). Click it to open the viewer at that moment.
+- **Send an alert to my phone:** through [ntfy](https://ntfy.sh), a free notification service with apps
+  for Android (Google Play, F-Droid) and iPhone. Install the ntfy app, tap **+** and subscribe to the
+  **Topic** shown in the app (a made-up name; **Copy** copies it, **New topic** makes another). Alerts go
+  through ntfy.sh unless you type the address of your own ntfy server under **Server** (with an **Access
+  token** if it needs one; it's stored encrypted for your Windows account).
+- **Include a picture of what was found** (off by default) attaches a picture of the moment.
+- **Alert me about** people, vehicles and/or animals, and **at most one alert of each kind every N minutes**
+  (5 by default), so someone pottering in the garden doesn't send dozens.
+- **Send a test alert** checks it works.
+
+Alerts come while recording, when something new starts moving, not when older recordings are checked. A
+drive running out of space is alerted too.
+
+**Privacy:** phone alerts leave your home network: they go through the ntfy server to your phone, with the
+time, the camera's file name prefix and, if you chose it, the picture. On ntfy.sh, anyone who knows a topic's
+name can read it, so keep the made-up name to yourself, or use your own ntfy server with an access token.
+ntfy.sh keeps pictures for a few hours. Windows notifications stay on the PC.
 
 ## Settings tab
 
@@ -333,14 +395,16 @@ The page works like the viewer:
 - **Timeline** for the chosen period (this recording, the last 15 minutes to 4 days, a day, or from–to), with
   the recordings and the colored marks. Click or drag on it to jump there. Under it: previous and next
   activity, back and forward, one picture back and forward, play and pause, **LIVE**, speed (¼× to 16×),
-  sound, **save a picture** and full screen. Times are the PC's clock time, even on a phone set to another
+  sound, **save a clip** (press it where the clip should start and again where it should end; it's made on
+  the PC and downloaded, up to 60 minutes), **save a picture** and full screen. Times are the PC's clock time, even on a phone set to another
   time zone. Playing on past the end of a recording carries on with the next one, and catching up with the
   recording being made switches to live.
 - **Keys** (on a computer): the same as the viewer's. Space plays or pauses, Left/Right go back and forward
   (Shift for a minute), Ctrl+Left/Right jump between activity, comma and period step one picture, L or End
-  go live, Home goes to the first recording shown, S saves a picture, M switches the sound, Up/Down change
-  the volume and F switches full screen.
-- **Activity:** what was found, newest first. Tap one to watch it.
+  go live, Home goes to the first recording shown, S saves a picture, C marks a clip's start and end (Esc
+  cancels it), M switches the sound, Up/Down change the volume and F switches full screen.
+- **Activity:** what was found, newest first, with a picture of each. Tap one to watch it; the scissors next
+  to it download it as a clip, with 5 seconds before and after.
 - **Recordings:** play, download, or check for people and vehicles (one, or all those shown that haven't been
   checked).
 - **Status:** recording state, current file, time to the next file, bitrate, free space, detection, the
@@ -348,8 +412,8 @@ The page works like the viewer:
 - **Settings:** the recording settings (while not recording) and the detection settings.
 - **Record / Stop** at the top starts and stops recording. Stopping asks first.
 
-The camera's address and password, deleting old recordings and the web access settings can only be changed
-on the PC.
+The camera's address and password, deleting recordings (by age, for space, or keeping only activity), areas to
+ignore, alerts and the web access settings can only be changed on the PC.
 
 Keeping it safe:
 
@@ -387,7 +451,8 @@ vehicle marks, the recordings list, playing any recording, jumping, frame by fra
 - **Connection** (bottom left) changes the recording PC or its password, and has the Updates card (the
   version, updates and links). Closing the viewer closes the app.
 - The recordings stay on the recording PC: there's no folder to open, and **Open in the default player** and
-  **Show in folder** aren't there. Snapshots are saved in `Pictures\Ready RTSP Viewer` on the viewer's PC.
+  **Show in folder** aren't there. Snapshots are saved in `Pictures\Ready RTSP Viewer` and clips in
+  `Videos\Ready RTSP Viewer` on the viewer's PC (the recording PC makes the clip and sends it).
 - Stepping back one picture at a time needs FFmpeg on the viewer's PC too (`winget install Gyan.FFmpeg`);
   everything else works without it.
 - The settings (camera, recording, detection, overlay) are changed on the recording PC.
@@ -434,6 +499,17 @@ and works like a DVR for the current recording:
   forward uses the player itself. Going back shows the exact earlier frame, decoded by FFmpeg, so it works
   on any recording. The time then shows hundredths of a second, and **Snapshot** saves that exact frame.
   **Play** carries on from the frame on screen.
+- **Activity:** the **Activity** tab at the top of the Files list shows everything found on the timeline,
+  newest first, with a small picture of each (made the first time it's shown, then kept with the detection
+  results). Click one to watch it from just before; right-click to save it as a clip. Show a longer
+  [activity period](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen) to see more.
+- **Clip:** saves part of the recordings as an MP4 of its own. Press **Clip** (or C) where it should start;
+  the button becomes **End clip** and the stretch shows on the timeline. Move to where it should end (play,
+  drag or jump) and press it again. The **Save a clip** window shows the times, which you can change, and saves
+  it in a `Clips` folder inside the recordings folder (never deleted by the app). A clip can be up to
+  60 minutes, across several recording files, and is a copy of the recorded video (no re-encoding), so it
+  starts at the keyframe just before. Right-click a mark on the timeline, or a find in the Activity list, to
+  save it as a clip with 5 seconds before and after. Esc cancels a clip being marked.
 - **Files:** opens a list of the recordings in the recordings folder, newest first. Double-click one (or
   right-click, **Play here**) to play it in the viewer. A file from the current recording plays on the
   recording's timeline. An older file plays on its own (badge **PLAYBACK**) with its own timeline, then
@@ -463,10 +539,11 @@ and works like a DVR for the current recording:
 | Ctrl+← / Ctrl+→ | Previous / next person or vehicle |
 | Ctrl+R | Start / stop recording |
 | S | Snapshot |
+| C | Start / end a clip |
 | M | Mute |
 | ↑ / ↓ | Volume |
 | F11 or F (or double-click) | Full screen |
-| Esc | Leave full screen, or close the viewer |
+| Esc | Cancel a clip being marked, leave full screen, or close the viewer |
 | Ctrl+Shift+V (or your shortcut) | Close the viewer, or bring it to the front if it's behind |
 | Ctrl+Shift+F (or your shortcut) | Full screen; in full screen, close the viewer |
 

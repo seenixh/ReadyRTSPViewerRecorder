@@ -42,8 +42,17 @@ public sealed class TrayIcon : IDisposable
         {
             if (e.Button == Forms.MouseButtons.Left) OpenRequested?.Invoke();
         };
-        _icon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke();
+        _icon.BalloonTipClicked += (_, _) =>
+        {
+            var action = _tipAction;
+            _tipAction = null;
+            (action ?? (() => OpenRequested?.Invoke()))();
+        };
+        // A notification that went away without a click leaves nothing behind for the next one.
+        _icon.BalloonTipClosed += (_, _) => _tipAction = null;
     }
+
+    private Action? _tipAction;
 
     public event Action? OpenRequested;
     public event Action? ViewerRequested;
@@ -65,8 +74,12 @@ public sealed class TrayIcon : IDisposable
         _viewerItem.Text = viewerShortcut != null ? $"Open viewer ({viewerShortcut})" : "Open viewer";
     }
 
-    public void ShowTip(string title, string text) =>
-        _icon.ShowBalloonTip(5000, title, text, Forms.ToolTipIcon.Info);
+    /// <summary>A Windows notification. <paramref name="onClick"/> runs when it's clicked (by default the app opens).</summary>
+    public void ShowTip(string title, string text, Action? onClick = null, bool warning = false)
+    {
+        _tipAction = onClick;
+        _icon.ShowBalloonTip(5000, title, text, warning ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+    }
 
     public void Dispose()
     {

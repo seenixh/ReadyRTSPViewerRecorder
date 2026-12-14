@@ -80,6 +80,46 @@ public partial class MainWindow : IViewerHost
     bool IViewerHost.Shows(DetectionCategory category) => _settings.Detection.Shows(category);
     void IViewerHost.ScanForDetections(RecordingFile file) => ScanForDetections(file);
 
+    Task<byte[]?> IViewerHost.PictureAsync(RecordingFile file, DetectedEvent found, CancellationToken ct) =>
+        FfmpegPath is { } ffmpeg
+            ? Thumbnails.GetAsync(ffmpeg, file.Path, Thumbnails.TimeOf(found), Thumbnails.BoxOf(found), ct)
+            : Task.FromResult<byte[]?>(null);
+
+    string IViewerHost.ClipFolder => ClipFolder;
+
+    /// <summary>Clips go in a Clips folder inside the recordings folder (never deleted by the app).</summary>
+    internal string ClipFolder => Path.Combine(RecordingsFolder, "Clips");
+
+    async Task<(string? Path, string? Error)> IViewerHost.SaveClipAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        if (FfmpegPath is not { } ffmpeg) return (null, "Saving a clip needs FFmpeg (see the Settings tab).");
+        var parts = ClipMaker.PartsFor(ClipSources(), from, to);
+        if (parts.Count == 0) return (null, "Nothing was recorded then.");
+        var path = ClipMaker.FreePath(ClipFolder, ClipMaker.FileName(FilePrefix, from));
+        var error = await ClipMaker.SaveAsync(ffmpeg, parts, path, ct);
+        if (error != null) return (null, error);
+        Log($"Saved a clip ({Format.Duration(to - from)}): {path}");
+        return (path, null);
+    }
+
+    /// <summary>The recordings a clip can be made from, with the clock times each covers.</summary>
+    private List<ClipMaker.Source> ClipSources()
+    {
+        var session = _sessionFiles.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        var list = new List<ClipMaker.Source>();
+        foreach (var (path, start, lastWrite, _) in ((IViewerHost)this).ListRecordings())
+        {
+            var end = lastWrite;
+            if (session.TryGetValue(path, out var f))
+            {
+                // The file being written: only what's on disk (the newest seconds aren't yet).
+                end = f.IsActive ? DateTime.Now - TimeSpan.FromSeconds(4) : f.Ended ?? lastWrite;
+            }
+            if (end > start) list.Add(new ClipMaker.Source(path, start, end));
+        }
+        return list;
+    }
+
     string IViewerHost.SnapshotFolder => SnapshotFolder;
     string IViewerHost.FilePrefix => FilePrefix;
     KeyGesture? IViewerHost.ViewerGesture => ViewerGesture;

@@ -49,6 +49,11 @@ public sealed record DetectedEvent
     public int Count { get; set; } = 1;
     /// <summary>Where it was when the model was most sure (for showing what was seen).</summary>
     public NormBox Box { get; set; }
+    /// <summary>
+    /// When (seconds, like <see cref="Start"/>) the model was most sure: the moment <see cref="Box"/> is from, and the
+    /// picture shown for it. Null in results saved before version 1.11.
+    /// </summary>
+    public double? BestAt { get; set; }
 }
 
 /// <summary>Detection settings (from the Detection tab).</summary>
@@ -71,6 +76,26 @@ public sealed record DetectionOptions
     /// side of a parking lot). Null for none.
     /// </summary>
     public NormBox? CloseUp { get; init; }
+
+    /// <summary>Parts of the picture (shares of it) where nothing is marked, such as a busy street.</summary>
+    public IReadOnlyList<NormBox> Ignore { get; init; } = [];
+
+    /// <summary>
+    /// It stands in an area to ignore: the middle of its bottom edge (where it touches the ground) is inside one. A
+    /// car on the street is ignored; a person on the lawn in front of it isn't, even if their head is over the street.
+    /// </summary>
+    public bool IsIgnored(NormBox box) => IsInAny(Ignore, box);
+
+    public static bool IsInAny(IReadOnlyList<NormBox>? areas, NormBox box)
+    {
+        if (areas == null) return false;
+        float x = box.CenterX, y = Math.Min(box.Bottom, 1f);
+        foreach (var a in areas)
+        {
+            if (x >= a.X && x <= a.Right && y >= a.Y && y <= a.Bottom) return true;
+        }
+        return false;
+    }
 
     public bool Wants(DetectionCategory c) => c switch
     {

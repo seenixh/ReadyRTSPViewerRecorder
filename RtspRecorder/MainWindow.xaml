@@ -281,6 +281,8 @@
 
                         <TextBlock x:Name="RecorderErrorText" Style="{StaticResource Hint}" Visibility="Collapsed"
                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                        <TextBlock x:Name="DiskWarningText" Style="{StaticResource Hint}" Visibility="Collapsed"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
                     </StackPanel>
                 </Border>
 
@@ -354,6 +356,27 @@
                                     <TextBlock Text="days" VerticalAlignment="Center" Margin="8,0,0,0" />
                                 </StackPanel>
                                 <TextBlock x:Name="PruneHint" Style="{StaticResource Hint}" />
+
+                                <CheckBox x:Name="KeepFreeCheck" Margin="0,14,0,0" Checked="KeepFreeCheck_Changed" Unchecked="KeepFreeCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Also delete the oldest recordings when the drive has less free space than" />
+                                </CheckBox>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBox x:Name="KeepFreeBox" Width="90" HorizontalContentAlignment="Right"
+                                             LostFocus="KeepFreeBox_LostFocus" KeyDown="KeepFreeBox_KeyDown" />
+                                    <TextBlock Text="GB" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </StackPanel>
+                                <TextBlock x:Name="KeepFreeHint" Style="{StaticResource Hint}" />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,22,0,6" Text="Keep only activity" />
+                                <CheckBox x:Name="KeepActivityCheck" Checked="KeepActivityCheck_Changed" Unchecked="KeepActivityCheck_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Keep only the parts of recordings where something was found" />
+                                </CheckBox>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBox x:Name="KeepActivityPaddingBox" Width="90" HorizontalContentAlignment="Right"
+                                             LostFocus="KeepActivityPaddingBox_LostFocus" KeyDown="KeepActivityPaddingBox_KeyDown" />
+                                    <TextBlock Text="seconds before and after each" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </StackPanel>
+                                <TextBlock x:Name="KeepActivityHint" Style="{StaticResource Hint}" />
                             </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
@@ -489,6 +512,23 @@
                                 </Grid>
                                 <TextBlock Style="{StaticResource Hint}"
                                            Text="Choose the part of the picture where people and vehicles look small, such as the far side of a parking lot. It's then also looked at in full detail, so distant people and cars aren't missed. This adds about half as much again to the graphics card's work for detection. It applies from the next recording file, and to recordings checked from now on." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Areas to ignore" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="IgnoreAreasText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <Button x:Name="ChooseIgnoreButton" Grid.Column="1" Margin="8,0,0,0" Content="Choose areas…"
+                                            Click="ChooseIgnoreAreas_Click" ToolTip="Drag boxes over the parts of the picture where nothing should be marked" />
+                                    <Button x:Name="RemoveIgnoreButton" Grid.Column="2" Margin="6,0,0,0" Content="Remove all"
+                                            Click="RemoveIgnoreAreas_Click" ToolTip="Mark people, vehicles and animals anywhere in the picture" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Nothing that stands in these areas is marked, alerted about or kept by Keep only activity, for example a busy street or a neighbour's driveway. It applies straight away, also to the marks already on the timeline; they come back if you remove the area." />
+
                                 <TextBlock x:Name="DetectStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
 
@@ -506,6 +546,70 @@
                                 <TextBlock x:Name="ScanStatusText" Style="{StaticResource Hint}" />
                                 <TextBlock Style="{StaticResource Hint}"
                                            Text="You can also right-click a recording in the Files tab (or the viewer's list) to check just that one. What's found is saved in a Detections folder inside the recordings folder, and deleted along with its recording." />
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Margin="0,22,0,6" Text="Alerts" />
+                                <CheckBox x:Name="AlertWindowsCheck" Checked="AlertSetting_Changed" Unchecked="AlertSetting_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Show a Windows notification (click it to watch)" />
+                                </CheckBox>
+                                <CheckBox x:Name="AlertPhoneCheck" Margin="0,8,0,0" Checked="AlertSetting_Changed" Unchecked="AlertSetting_Changed">
+                                    <TextBlock TextWrapping="Wrap" Text="Send an alert to my phone (with the free ntfy app)" />
+                                </CheckBox>
+                                <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,6" Text="Alert me about" />
+                                <WrapPanel>
+                                    <CheckBox x:Name="AlertPeopleCheck" Margin="0,0,16,0" Content="People"
+                                              Checked="AlertSetting_Changed" Unchecked="AlertSetting_Changed" />
+                                    <CheckBox x:Name="AlertVehiclesCheck" Margin="0,0,16,0" Content="Vehicles"
+                                              Checked="AlertSetting_Changed" Unchecked="AlertSetting_Changed" />
+                                    <CheckBox x:Name="AlertAnimalsCheck" Content="Animals"
+                                              Checked="AlertSetting_Changed" Unchecked="AlertSetting_Changed" />
+                                </WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="At most one alert of each kind every" VerticalAlignment="Center" />
+                                    <TextBox x:Name="AlertQuietBox" Width="70" Margin="8,0" HorizontalContentAlignment="Right"
+                                             LostFocus="AlertText_LostFocus" KeyDown="AlertText_KeyDown" />
+                                    <TextBlock Text="minutes" VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="PhonePanel" Margin="0,6,0,0">
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="Topic" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                        <TextBox x:Name="AlertTopicBox" Grid.Column="1" LostFocus="AlertText_LostFocus" KeyDown="AlertText_KeyDown"
+                                                 ToolTip="Subscribe to this topic in the ntfy app on your phone" />
+                                        <Button Grid.Column="2" Margin="6,0,0,0" Content="Copy" Click="CopyAlertTopic_Click"
+                                                ToolTip="Copy the topic, to send it to your phone" />
+                                        <TextBlock Grid.Row="1" Text="Server" VerticalAlignment="Center" Margin="0,8,10,0" />
+                                        <TextBox x:Name="AlertServerBox" Grid.Row="1" Grid.Column="1" Margin="0,8,0,0"
+                                                 LostFocus="AlertText_LostFocus" KeyDown="AlertText_KeyDown"
+                                                 ToolTip="https://ntfy.sh, or the address of your own ntfy server" />
+                                        <Button Grid.Row="1" Grid.Column="2" Margin="6,8,0,0" Content="New topic" Click="NewAlertTopic_Click"
+                                                ToolTip="Make up a new topic name (the phone then has to subscribe to the new one)" />
+                                        <TextBlock Grid.Row="2" Text="Access token" VerticalAlignment="Center" Margin="0,8,10,0" />
+                                        <PasswordBox x:Name="AlertTokenBox" Grid.Row="2" Grid.Column="1" Margin="0,8,0,0"
+                                                     LostFocus="AlertText_LostFocus" KeyDown="AlertText_KeyDown"
+                                                     ToolTip="Only for your own ntfy server, if it needs one (stored encrypted for your Windows account)" />
+                                    </Grid>
+                                    <CheckBox x:Name="AlertPictureCheck" Margin="0,10,0,0" Checked="AlertSetting_Changed" Unchecked="AlertSetting_Changed">
+                                        <TextBlock TextWrapping="Wrap" Text="Include a picture of what was found" />
+                                    </CheckBox>
+                                    <TextBlock Style="{StaticResource Hint}"
+                                               Text="On the phone, install ntfy (Google Play, F-Droid or the App Store), tap +, and subscribe to the topic above (choose another server there too if it isn't ntfy.sh). Alerts go out through that server, so they leave your home network. On ntfy.sh, anyone who knows a topic's name can read it, so keep the made-up name to yourself, or use your own ntfy server with an access token. Pictures are kept on the server for a few hours." />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button x:Name="AlertTestButton" Content="Send a test alert" Click="AlertTest_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="AlertStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                <TextBlock x:Name="AlertHint" Style="{StaticResource Hint}" />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>

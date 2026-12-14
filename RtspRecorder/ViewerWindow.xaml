@@ -38,6 +38,14 @@
             <Setter Property="Padding" Value="10,0" />
         </Style>
 
+        <Style x:Key="PanelTab" TargetType="RadioButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
         <Style x:Key="PanelButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Height" Value="32" />
@@ -98,7 +106,12 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Recordings" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="RecordingsTab" Style="{StaticResource PanelTab}" GroupName="FilesView" Content="Recordings"
+                                     IsChecked="True" Checked="FilesView_Changed" ToolTip="The recordings in the recordings folder" />
+                        <RadioButton x:Name="ActivityTab" Style="{StaticResource PanelTab}" GroupName="FilesView" Content="Activity"
+                                     Checked="FilesView_Changed" ToolTip="Everything found on the timeline, newest first, with a picture of each" />
+                    </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Style="{StaticResource PanelButton}" Click="RefreshFiles_Click" ToolTip="Refresh the list">
                             <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE72C;" />
@@ -147,7 +160,56 @@
                 <TextBlock x:Name="NoFilesText" Grid.Row="2" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center"
                            TextWrapping="Wrap" TextAlignment="Center" FontSize="12" Visibility="Collapsed"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="No recordings in this folder yet." />
-                <TextBlock Grid.Row="3" Margin="16,6,16,12" FontSize="12" TextWrapping="Wrap"
+
+                <ListBox x:Name="ActivityListBox" Grid.Row="2" Margin="6,0,6,0" Background="Transparent" BorderThickness="0"
+                         Visibility="Collapsed" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
+                         PreviewMouseLeftButtonUp="ActivityListBox_MouseUp" KeyDown="ActivityListBox_KeyDown">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="Padding" Value="8,2" />
+                            <Setter Property="Margin" Value="0,1" />
+                            <EventSetter Event="Loaded" Handler="ActivityItem_Loaded" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:ActivityItem}">
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="128" Height="72" CornerRadius="4" ClipToBounds="True" Background="#22808080">
+                                    <Grid>
+                                        <TextBlock Text="{Binding PictureNote}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" TextAlignment="Center" Margin="4"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Image Source="{Binding Picture}" Stretch="UniformToFill" />
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="10,2,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse Width="9" Height="9" Margin="0,1,7,0" Fill="{Binding Brush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding What}" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding When}" Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding Length}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                    <ListBox.ContextMenu>
+                        <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
+                            <MenuItem Header="Watch" FontWeight="SemiBold" Click="WatchActivity_Click" />
+                            <MenuItem Header="Save as a clip…" Click="ClipActivity_Click" />
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
+                </ListBox>
+                <TextBlock x:Name="NoActivityText" Grid.Row="2" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           TextWrapping="Wrap" TextAlignment="Center" FontSize="12" Visibility="Collapsed"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+
+                <TextBlock x:Name="FilesHintText" Grid.Row="3" Margin="16,6,16,12" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            Text="Double-click a recording to play it here. Right-click for more." />
             </Grid>
@@ -320,6 +382,13 @@
                                 <TextBlock x:Name="FilesLabel" Text="Files" VerticalAlignment="Center" />
                             </StackPanel>
                         </ToggleButton>
+                        <Button x:Name="ClipButton" Style="{StaticResource BarButton}" Click="ClipButton_Click"
+                                ToolTip="Save part of the recordings as a clip: press here (or C) where it should start, then again where it should end">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ClipIcon" Style="{StaticResource Icon}" Text="&#xE8C6;" Margin="0,0,8,0" />
+                                <TextBlock x:Name="ClipLabel" Text="Clip" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="SnapshotButton" Style="{StaticResource BarButton}" Click="SnapshotButton_Click"
                                 ToolTip="Save the picture on screen to the recordings folder (S)">
                             <StackPanel Orientation="Horizontal">

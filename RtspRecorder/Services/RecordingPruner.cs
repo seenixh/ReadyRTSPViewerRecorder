@@ -32,6 +32,30 @@ public static partial class RecordingPruner
         return result;
     }
 
+    /// <summary>
+    /// The oldest recordings (by the time in their names), as many as it takes to free <paramref name="bytesNeeded"/>.
+    /// </summary>
+    public static IReadOnlyList<Candidate> FindOldestForSpace(string folder, long bytesNeeded, IEnumerable<string> keep)
+    {
+        if (bytesNeeded <= 0 || string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return [];
+
+        var keepSet = new HashSet<string>(keep, StringComparer.OrdinalIgnoreCase);
+        var oldestFirst = new DirectoryInfo(folder).EnumerateFiles()
+            .Where(f => RecordingNameRegex().IsMatch(f.Name) && !keepSet.Contains(f.FullName))
+            .OrderBy(f => RecordingFile.TimeFromName(f.Name) ?? f.LastWriteTime)
+            .ThenBy(f => f.LastWriteTime);
+
+        var result = new List<Candidate>();
+        long total = 0;
+        foreach (var file in oldestFirst)
+        {
+            if (total >= bytesNeeded) break;
+            result.Add(new Candidate(file.FullName, file.Length, file.LastWriteTime));
+            total += file.Length;
+        }
+        return result;
+    }
+
     public static Result Delete(IEnumerable<Candidate> candidates)
     {
         int deleted = 0, failed = 0;

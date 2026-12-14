@@ -32,11 +32,14 @@ internal sealed partial class RecorderClient : IDisposable
     public const string AppName = "Ready RTSP Viewer/Recorder";
 
     private readonly HttpClient _http;
+    private readonly HttpClient _longHttp; // clips: same sign-in, no 20 s limit
 
     public RecorderClient(Uri baseUri)
     {
         BaseUri = baseUri;
-        _http = NewHttpClient(baseUri, TimeSpan.FromSeconds(20), new CookieContainer());
+        var cookies = new CookieContainer();
+        _http = NewHttpClient(baseUri, TimeSpan.FromSeconds(20), cookies);
+        _longHttp = NewHttpClient(baseUri, TimeSpan.FromMinutes(15), cookies);
     }
 
     /// <summary>http://host:port/</summary>
@@ -154,6 +157,43 @@ internal sealed partial class RecorderClient : IDisposable
         return await response.Content.ReadFromJsonAsync<JsonElement>(WebJson.Options, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Bytes (a picture); null when there aren't any.</summary>
+    public async Task<byte[]?> GetBytesAsync(string pathAndQuery, CancellationToken ct = default)
+    {
+        using var response = await _http.GetAsync(pathAndQuery, ct).ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.Unauthorized) throw new SignInNeededException();
+        if (!response.IsSuccessStatusCode) return null;
+        return await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Saves an answer (a clip) to a file: null when saved, otherwise why not.</summary>
+    public async Task<string?> DownloadAsync(string pathAndQuery, string file, CancellationToken ct = default)
+    {
+        var part = file + ".part";
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, pathAndQuery);
+            // Making a long clip takes a while before the first byte comes.
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromMinutes(10));
+            using var response = await _longHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.Unauthorized) return "Please sign in again.";
+            if (!response.IsSuccessStatusCode) return await ErrorOf(response, ct).ConfigureAwait(false);
+            await using (var output = File.Create(part))
+                await response.Content.CopyToAsync(output, cts.Token).ConfigureAwait(false);
+            File.Move(part, file);
+            return null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
+        {
+            return ct.IsCancellationRequested ? "Stopped." : $"Couldn't get it from {Address}. {Describe(ex)}";
+        }
+        finally
+        {
+            try { if (File.Exists(part)) File.Delete(part); } catch { /* left behind */ }
+        }
+    }
+
     /// <summary>A media address with the media key in it (video players can't send the sign-in cookie).</summary>
     public string MediaUrl(string path, string? query, string key) =>
         new Uri(BaseUri, path + "?" + (string.IsNullOrEmpty(query) ? "" : query + "&") + "k=" + Uri.EscapeDataString(key)).AbsoluteUri;
@@ -188,7 +228,11 @@ internal sealed partial class RecorderClient : IDisposable
         _ => ex.Message.TrimEnd('.') + ".",
     };
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        _longHttp.Dispose();
+    }
 
     // ------------------------------------------------------------------ finding the recording PC
 

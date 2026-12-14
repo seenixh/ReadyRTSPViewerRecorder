@@ -209,6 +209,7 @@ public partial class ViewerWindow : Window
         _host.DetectionsChanged += OnDetectionsChanged;
         _host.StatusMessage += ShowStatus;
         Marks.MarkClicked += JumpTo;
+        SetUpActivity();
         Loaded += OnLoaded;
     }
 
@@ -217,6 +218,7 @@ public partial class ViewerWindow : Window
         VideoView.MediaPlayer = _player;
         _timer.Start();
         GoLive();
+        WatchPending();
         if (_startFullscreen)
         {
             // After everything else has loaded (the picture's overlay window included).
@@ -1286,7 +1288,8 @@ public partial class ViewerWindow : Window
     {
         FilesFolderText.Text = _host.RecordingsFolder;
         FilesFolderText.ToolTip = _host.RecordingsFolder;
-        NoFilesText.Visibility = _host.FolderFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateListShown();
+        UpdateActivityList();
 
         if (_fullscreen)
         {
@@ -1307,7 +1310,7 @@ public partial class ViewerWindow : Window
     }
 
     private void OnFolderFilesChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
-        NoFilesText.Visibility = _host.FolderFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoFilesText.Visibility = _host.FolderFiles.Count == 0 && ActivityTab.IsChecked != true ? Visibility.Visible : Visibility.Collapsed;
 
     private void RefreshFiles_Click(object sender, RoutedEventArgs e)
     {
@@ -1412,7 +1415,8 @@ public partial class ViewerWindow : Window
                     var to = start + TimeSpan.FromSeconds(e.End);
                     if (to < t.Start || from > t.End) continue;
                     all.Add(e);
-                    marks.Add(new TimelineMark(e.Category, (from - t.Start).TotalSeconds / total, (to - t.Start).TotalSeconds / total, from, to, e.Count));
+                    marks.Add(new TimelineMark(e.Category, (from - t.Start).TotalSeconds / total, (to - t.Start).TotalSeconds / total, from, to, e.Count,
+                        file, e));
                 }
             }
         }
@@ -1450,6 +1454,7 @@ public partial class ViewerWindow : Window
                 : "Look for people and vehicles in this recording";
         }
         PrevEventButton.Visibility = NextEventButton.Visibility = _marks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateActivityList();
         DetectionNav.Visibility = timeline != null && (_marks.Count > 0 || DetectionSummaryText.Text.Length > 0
                                                        || CheckFileButton.Visibility == Visibility.Visible)
             ? Visibility.Visible : Visibility.Collapsed;
@@ -1496,7 +1501,7 @@ public partial class ViewerWindow : Window
         if (RangeShown) SeekInRange(target, stayBehindLive: true);
         else if (_mode == Mode.File) SeekInFile(target);
         else SeekInRecording(target, stayBehindLive: true);
-        ShowStatus(TimelineMarks.Describe(mark).Replace(" Click to watch.", ""));
+        ShowStatus(TimelineMarks.Summary(mark));
     }
 
     private void JumpToEvent(bool next)
@@ -1656,6 +1661,7 @@ public partial class ViewerWindow : Window
     private void UpdateUi()
     {
         var timeline = Timeline();
+        UpdateClipSpan(timeline);
         bool recording = _host.IsRecording;
         bool range = RangeShown;
         bool rangeEmpty = range && RangeFiles().Count == 0;
@@ -1842,6 +1848,7 @@ public partial class ViewerWindow : Window
         ConnectText.Visibility = labels;
         var iconMargin = new Thickness(0, 0, compact ? 0 : 8, 0);
         FilesIcon.Margin = SnapshotIcon.Margin = ConnectIcon.Margin = iconMargin;
+        UpdateClipLabel(e.NewSize.Width);
         VolumeSlider.Width = compact ? 90 : 125;
     }
 
@@ -2168,13 +2175,15 @@ public partial class ViewerWindow : Window
         else if (e.Key == Key.Home && none) GoToStart();
         else if (e.Key == Key.R && mods == ModifierKeys.Control) _host.ToggleRecording();
         else if (e.Key == Key.S && none) TakeSnapshot();
+        else if (e.Key == Key.C && none) ToggleClip();
         else if (e.Key == Key.M && none) ToggleMute();
         else if (e.Key == Key.Up && none) ChangeVolume(+5);
         else if (e.Key == Key.Down && none) ChangeVolume(-5);
         else if ((e.Key == Key.F11 || e.Key == Key.F) && none) ToggleFullscreen();
         else if (e.Key == Key.Escape && none)
         {
-            if (_fullscreen) ToggleFullscreen();
+            if (_clipStart != null) CancelClip();
+            else if (_fullscreen) ToggleFullscreen();
             else if (!_host.IsRemote) Close(); // in the viewer app this window is the app
         }
         else handled = false;

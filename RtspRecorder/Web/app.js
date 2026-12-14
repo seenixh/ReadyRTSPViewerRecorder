@@ -43,6 +43,8 @@
     lastContinue: 0,
     recordingsTimer: 0,
     statusTimer: 0,
+    clipStart: null,          // where the clip being marked starts (page time)
+    clipBusy: false,
     hiddenTimer: 0,
     stoppedHidden: false,
     muted: localStorage.getItem('rrvr.muted') !== '0',
@@ -360,7 +362,10 @@
       S.marks = [];
       for (const f of S.files) {
         for (const e of f.events) {
-          S.marks.push({ c: e.c, n: e.n, file: f, start: f.start + e.s * 1000, end: f.start + Math.max(e.e, e.s + 0.5) * 1000 });
+          S.marks.push({
+            c: e.c, n: e.n, file: f, start: f.start + e.s * 1000, end: f.start + Math.max(e.e, e.s + 0.5) * 1000,
+            t: e.t ?? e.s, b: e.b || null,
+          });
         }
       }
       S.marks.sort((a, b) => a.start - b.start);
@@ -413,13 +418,97 @@
         day = d;
         list.append(el('div', 'day-head', F.day.format(m.start)));
       }
+      const row = el('div', 'act-row');
       const b = el('button', 'item');
       b.type = 'button';
-      b.append(el('span', `ic ${m.c}`), lines(markLabel(m), `${fmtDur((m.end - m.start) / 1000)} long`),
-        el('span', 'time', F.time.format(m.start)));
+      const label = el('span', 'act-what');
+      label.append(el('span', `ic ${m.c}`), el('span', 'line1', markLabel(m)));
+      const text = el('span', 'grow');
+      const sub = el('div', 'line2', `${fmtDur((m.end - m.start) / 1000)} long`);
+      text.append(label, sub);
+      b.append(thumb(m), text, el('span', 'time', F.time.format(m.start)));
       b.addEventListener('click', () => { jumpTo(m); revealStage(); });
+      const clip = el('button', 'icon-button act-clip');
+      clip.type = 'button';
+      clip.title = 'Save it as a clip (with 5 seconds before and after)';
+      clip.setAttribute('aria-label', 'Save it as a clip');
+      clip.innerHTML = SCISSORS;
+      clip.addEventListener('click', () => saveClip(m.start - 5000, m.end + 5000));
+      row.append(b, clip);
       m.el = b;
-      list.append(b);
+      list.append(row);
+    }
+  }
+
+  const SCISSORS = '<svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="3"/><circle cx="6" cy="17" r="3"/><path d="M8.5 8.5 20 18M8.5 15.5 20 6"/></svg>';
+
+  /** A small picture of what was found (made on the PC the first time it's shown, then kept). */
+  function thumb(m) {
+    const box = el('span', 'thumb');
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    let q = `file=${encodeURIComponent(m.file.name)}&t=${m.t}`;
+    if (m.b) q += `&b=${m.b.join(',')}`;
+    img.src = `/api/picture?${q}`;
+    img.addEventListener('error', () => box.classList.add('none'));
+    box.append(img);
+    return box;
+  }
+
+  // ------------------------------------------------------------------ clips
+
+  /** Clip button: the first press marks where the clip starts, the second where it ends. */
+  function toggleClip() {
+    const pos = position();
+    if (S.clipStart == null) {
+      if (pos == null) { toast('There is nothing to make a clip of yet.'); return; }
+      S.clipStart = pos;
+      $('clipButton').classList.add('on');
+      $('clipButton').title = 'Press again (C) where the clip should end. Esc cancels it.';
+      toast(`The clip starts at ${F.time.format(pos)}. Press the clip button (C) again where it should end.`);
+      drawTimeline();
+      return;
+    }
+    const start = S.clipStart;
+    cancelClip(true);
+    let from = Math.min(start, pos ?? start), to = Math.max(start, pos ?? start);
+    if (to - from < 1000) to = from + 30000;
+    saveClip(from, to);
+  }
+
+  function cancelClip(quiet) {
+    if (S.clipStart == null) return;
+    S.clipStart = null;
+    $('clipButton').classList.remove('on');
+    $('clipButton').title = 'Save a clip: press where it should start, then where it should end (C)';
+    if (!quiet) toast('No clip.');
+    drawTimeline();
+  }
+
+  /** Makes from..to into one MP4 on the PC, then downloads it. */
+  async function saveClip(from, to) {
+    if (S.clipBusy) { toast('A clip is already being made.'); return; }
+    from = Math.floor(from);
+    to = Math.ceil(Math.min(to, now()));
+    if (to - from > 3600000) { toast('A clip can be up to 60 minutes long.', true); return; }
+    if (to <= from) { toast('That part hasn\'t been recorded yet.', true); return; }
+    S.clipBusy = true;
+    toast(`Making the clip (${fmtDur((to - from) / 1000)})…`);
+    try {
+      const made = await api(`/api/clip?from=${from}&to=${to}&ready=1`);
+      const a = document.createElement('a');
+      a.href = made.url;
+      a.download = made.name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      toast(`Clip saved: ${made.name}`);
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, true);
+    } finally {
+      S.clipBusy = false;
     }
   }
 
@@ -549,6 +638,16 @@
         if (x1 < 0 || x0 > w) continue;
         g.fillRect(x0, my, Math.max(2, x1 - x0), mh);
       }
+    }
+
+    // The clip being marked.
+    if (S.clipStart != null) {
+      const p = S.drag ? S.drag.t : position() ?? S.clipStart;
+      const x0 = X(Math.min(S.clipStart, p)), x1 = X(Math.max(S.clipStart, p));
+      g.fillStyle = 'rgba(255,200,61,.28)';
+      g.fillRect(x0, top - 2, Math.max(2, x1 - x0), h - top + 2);
+      g.fillStyle = 'rgba(255,200,61,.95)';
+      g.fillRect(X(S.clipStart) - 1, top - 2, 2, h - top + 2);
     }
 
     // Now.
@@ -1346,6 +1445,7 @@
     applyVolume();
   });
   $('snapshotButton').addEventListener('click', snapshot);
+  $('clipButton').addEventListener('click', toggleClip);
   $('fullscreenButton').addEventListener('click', toggleFullscreen);
   $('recordButton').addEventListener('click', toggleRecording);
 
@@ -1387,6 +1487,14 @@
       case 's': case 'S':
         if (ctrl) { handled = false; break; }
         snapshot();
+        break;
+      case 'c': case 'C':
+        if (ctrl) { handled = false; break; }
+        toggleClip();
+        break;
+      case 'Escape':
+        if (S.clipStart == null) { handled = false; break; }
+        cancelClip();
         break;
       case 'm': case 'M':
         if (ctrl) { handled = false; break; }

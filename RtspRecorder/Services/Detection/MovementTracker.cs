@@ -49,6 +49,9 @@ public sealed class MovementTracker
     /// <summary>Raised when an event starts or grows (live detection uses it to update the timeline).</summary>
     public event Action<DetectedEvent>? EventChanged;
 
+    /// <summary>Raised when a new event starts (not when one joins an event already going on): what alerts are sent for.</summary>
+    public event Action<DetectedEvent>? EventStarted;
+
     /// <summary>For tuning: describes each track when it starts (and, for vehicles, stops) moving.</summary>
     public Action<string>? Diagnostics { get; set; }
 
@@ -242,6 +245,7 @@ public sealed class MovementTracker
         {
             e.Score = detection.Score;
             e.Box = detection.Box;
+            e.BestAt = time;
         }
         EventChanged?.Invoke(e);
     }
@@ -391,8 +395,9 @@ public sealed class MovementTracker
             return track.LastEvent = existing;
         }
 
-        var created = new DetectedEvent { Category = category, Start = start, End = start, Box = track.LastBox };
+        var created = new DetectedEvent { Category = category, Start = start, End = start, Box = track.LastBox, BestAt = track.LastSeen };
         _events.Add(created);
+        EventStarted?.Invoke(created);
         return track.LastEvent = created;
     }
 

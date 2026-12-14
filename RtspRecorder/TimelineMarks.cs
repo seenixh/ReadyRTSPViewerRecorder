@@ -9,8 +9,12 @@ using SolidColorBrush = System.Windows.Media.SolidColorBrush;
 
 namespace RtspRecorder;
 
-/// <summary>One stretch of activity on the timeline: shares (0..1) of the timeline's length.</summary>
-public sealed record TimelineMark(DetectionCategory Category, double From, double To, DateTime Start, DateTime End, int Count);
+/// <summary>
+/// One stretch of activity on the timeline: shares (0..1) of the timeline's length, and the recording and find it
+/// comes from (for its picture and for saving it as a clip).
+/// </summary>
+public sealed record TimelineMark(DetectionCategory Category, double From, double To, DateTime Start, DateTime End, int Count,
+    RecordingFile? File = null, DetectedEvent? Event = null);
 
 /// <summary>
 /// Coloured bars above the viewer's timeline where people, vehicles or animals were seen moving. Hover for what
@@ -35,6 +39,23 @@ public sealed class TimelineMarks : FrameworkElement
     /// <summary>A mark was clicked.</summary>
     public event Action<TimelineMark>? MarkClicked;
 
+    /// <summary>A mark was right-clicked (for its menu).</summary>
+    public event Action<TimelineMark>? MarkRightClicked;
+
+    private (double From, double To)? _span;
+
+    /// <summary>A stretch shown lightly behind the marks (shares of the timeline): the clip being marked. Null for none.</summary>
+    public (double From, double To)? Span
+    {
+        get => _span;
+        set
+        {
+            if (_span == value) return;
+            _span = value;
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>Where the slider's track starts and how long it is, in this element's coordinates.</summary>
     public double TrackLeft { get; set; }
     public double TrackWidth { get; set; }
@@ -57,22 +78,34 @@ public sealed class TimelineMarks : FrameworkElement
         _ => AnimalBrush,
     };
 
-    public static string Describe(TimelineMark m)
+    /// <summary>"Person", "2 vehicles" …</summary>
+    public static string What(TimelineMark m) => m.Category switch
     {
-        string what = m.Category switch
-        {
-            DetectionCategory.Person => m.Count > 1 ? $"{m.Count} people" : "Person",
-            DetectionCategory.Vehicle => m.Count > 1 ? $"{m.Count} vehicles" : "Vehicle",
-            _ => m.Count > 1 ? $"{m.Count} animals" : "Animal",
-        };
+        DetectionCategory.Person => m.Count > 1 ? $"{m.Count} people" : "Person",
+        DetectionCategory.Vehicle => m.Count > 1 ? $"{m.Count} vehicles" : "Vehicle",
+        _ => m.Count > 1 ? $"{m.Count} animals" : "Animal",
+    };
+
+    /// <summary>"Person, 14:05:10–14:05:31."</summary>
+    public static string Summary(TimelineMark m)
+    {
         var day = m.Start.Date == DateTime.Today ? "" : m.Start.ToString("ddd d MMM ");
-        return $"{what}, {day}{m.Start:HH:mm:ss}–{m.End:HH:mm:ss}. Click to watch.";
+        return $"{What(m)}, {day}{m.Start:HH:mm:ss}–{m.End:HH:mm:ss}.";
     }
+
+    public static string Describe(TimelineMark m) => Summary(m) + " Click to watch, right-click to save it as a clip.";
 
     protected override void OnRender(DrawingContext dc)
     {
         // Transparent background so the whole strip shows tooltips and takes clicks.
         dc.DrawRectangle(System.Windows.Media.Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
+        if (_span is { } span)
+        {
+            double width = Math.Max(1, TrackWidth);
+            double x0 = TrackLeft + Math.Clamp(Math.Min(span.From, span.To), 0, 1) * width;
+            double x1 = TrackLeft + Math.Clamp(Math.Max(span.From, span.To), 0, 1) * width;
+            dc.DrawRectangle(SpanBrush, SpanPen, new Rect(x0, 0, Math.Max(2, x1 - x0), ActualHeight));
+        }
         foreach (var mark in _marks)
         {
             var r = RectOf(mark);
@@ -81,6 +114,8 @@ public sealed class TimelineMarks : FrameworkElement
     }
 
     private static readonly System.Windows.Media.Pen HoverPen = FrozenPen();
+    private static readonly Brush SpanBrush = Frozen(Color.FromArgb(0x55, 0xFF, 0xC8, 0x3D));
+    private static readonly System.Windows.Media.Pen SpanPen = FrozenPen(Color.FromRgb(0xFF, 0xC8, 0x3D), 1);
 
     private Rect RectOf(TimelineMark mark)
     {
@@ -140,6 +175,15 @@ public sealed class TimelineMarks : FrameworkElement
         }
     }
 
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        if (MarkAt(e.GetPosition(this)) is { } mark)
+        {
+            e.Handled = true;
+            MarkRightClicked?.Invoke(mark);
+        }
+    }
+
     private static bool Same(IReadOnlyList<TimelineMark> a, IReadOnlyList<TimelineMark> b)
     {
         if (a.Count != b.Count) return false;
@@ -161,6 +205,13 @@ public sealed class TimelineMarks : FrameworkElement
     private static System.Windows.Media.Pen FrozenPen()
     {
         var p = new System.Windows.Media.Pen(System.Windows.Media.Brushes.White, 1.5);
+        p.Freeze();
+        return p;
+    }
+
+    private static System.Windows.Media.Pen FrozenPen(Color color, double thickness)
+    {
+        var p = new System.Windows.Media.Pen(new SolidColorBrush(color), thickness);
         p.Freeze();
         return p;
     }

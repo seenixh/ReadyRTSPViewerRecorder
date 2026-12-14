@@ -25,6 +25,9 @@ internal interface IWebApp
     Task<LiveSource?> LiveSourceAsync();
     Task<string?> FfmpegAsync();
 
+    /// <summary>What a clip of <paramref name="from"/>..<paramref name="to"/> is made from, and its file name.</summary>
+    Task<(IReadOnlyList<ClipMaker.Source> Sources, string FileName)> ClipSourcesAsync(DateTime from, DateTime to);
+
     // Thread-safe reads of what detection found.
     IReadOnlyList<DetectedEvent>? EventsFor(string path);
     string CheckStateOf(string path);
@@ -81,7 +84,11 @@ internal sealed record WebFile(
     string Name, long Start, long End, long Size, bool Active, string Check, string Summary, List<WebEvent> Events);
 
 /// <summary>Something that moved: category (person / vehicle / animal), seconds into the file, how many.</summary>
-internal sealed record WebEvent(string C, double S, double E, int N);
+/// <summary>
+/// One find: category, start and end (seconds into the file), how many, and (1.11 on) the moment it was seen best and
+/// where in the picture (x, y, w, h as shares), for its picture.
+/// </summary>
+internal sealed record WebEvent(string C, double S, double E, int N, double? T = null, double[]? B = null);
 
 // ------------------------------------------------------------------ JSON sent by the page
 

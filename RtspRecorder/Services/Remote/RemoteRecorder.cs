@@ -310,6 +310,8 @@ internal sealed class RemoteRecorder : IViewerHost, IDetectionView, IDisposable
         End = e.E,
         Count = Math.Max(1, e.N),
         Score = 1,
+        BestAt = e.T,
+        Box = e.B is { Length: 4 } b ? new NormBox((float)b[0], (float)b[1], (float)b[2], (float)b[3]) : default,
     };
 
     private FileState? StateOf(string name) => _states.TryGetValue(name, out var s) ? s : null;
@@ -441,6 +443,45 @@ internal sealed class RemoteRecorder : IViewerHost, IDetectionView, IDisposable
 
     public string SnapshotFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Ready RTSP Viewer");
+
+    public async Task<byte[]?> PictureAsync(RecordingFile file, DetectedEvent found, CancellationToken ct)
+    {
+        if (!Reachable) return null;
+        var query = "file=" + Uri.EscapeDataString(file.Path) + "&t=" + FfmpegRun.Num(Thumbnails.TimeOf(found));
+        if (Thumbnails.BoxOf(found) is { } b)
+            query += "&b=" + string.Join(",", new double[] { b.X, b.Y, b.W, b.H }.Select(FfmpegRun.Num));
+        try
+        {
+            return await _client.GetBytesAsync("api/picture?" + query, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or SignInNeededException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Clips from the recording PC are saved on this PC, in Videos.</summary>
+    public string ClipFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Ready RTSP Viewer");
+
+    public async Task<(string? Path, string? Error)> SaveClipAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        // Times on this PC's clock; the recording PC's clock may be a little off.
+        long fromMs = WebTime.Ms(from - _offset), toMs = WebTime.Ms(to - _offset);
+        try
+        {
+            Directory.CreateDirectory(ClipFolder);
+            var path = ClipMaker.FreePath(ClipFolder, ClipMaker.FileName(FilePrefix, from));
+            var error = await _client.DownloadAsync($"api/clip?from={fromMs}&to={toMs}", path, ct);
+            if (error != null) return (null, error);
+            Log($"Saved a clip from {Address}: {path}");
+            return (path, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (null, ex.Message);
+        }
+    }
 
     public string FilePrefix => "camera";
     public KeyGesture? ViewerGesture => null;

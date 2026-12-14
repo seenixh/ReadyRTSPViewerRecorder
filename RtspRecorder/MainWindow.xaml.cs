@@ -127,7 +127,10 @@ public partial class MainWindow : Window
             message => Dispatcher.InvokeAsync(() => AppendLog(message)));
         _detections.Changed += path => Dispatcher.InvokeAsync(() => OnDetectionsChanged(path));
         _detections.StatusChanged += () => Dispatcher.InvokeAsync(UpdateDetectionStatus);
+        _detections.Found += (path, found) => Dispatcher.InvokeAsync(() => OnFound(path, found));
+        _detections.Finished += finished => Dispatcher.InvokeAsync(() => OnDetectionFinished(finished));
         LoadDetectionSettingsIntoUi();
+        LoadActivitySettingsIntoUi();
 
         _uiReady = true;
         OnOverlayChanged();
@@ -156,9 +159,14 @@ public partial class MainWindow : Window
         SetUpTrayAndHotkey();
         Dispatcher.InvokeAsync(SyncPreviewOverlayWindow, DispatcherPriority.ApplicationIdle); // after LibVLCSharp shows it
         var recordings = OutputFolderBox.Text.Trim();
-        _ = Task.Run(() => DetectionStore.DeleteOrphans(recordings)); // results of recordings deleted outside the app
+        _ = Task.Run(() =>
+        {
+            DetectionStore.DeleteOrphans(recordings); // results of recordings deleted outside the app
+            DeleteLeftoverParts(recordings);
+        });
         UpdateDetectionStatus();
         if (_settings.PruneEnabled) _ = RunPruneAsync(announce: false);
+        _ = RunSpaceCheckAsync(announce: false);
         if (_settings.Web.Enabled && _settings.Web.HasPassword) _ = RestartWebServerAsync();
         StartUpdater();
 
@@ -226,6 +234,7 @@ public partial class MainWindow : Window
         _hotkey?.Dispose();
         _fullscreenHotkey?.Dispose();
         _tray?.Dispose();
+        _alerts.Dispose();
         _previewWanted = false;
         var stop = EnqueuePlayer(() => _player.Stop());
         if (stop.Wait(TimeSpan.FromSeconds(3)))
@@ -997,6 +1006,7 @@ public partial class MainWindow : Window
         if (_recorder != null) UpdateRecordingStats();
         if (_tick % 5 == 0) UpdateFreeSpace();
         if (_tick % 1800 == 0 && _settings.PruneEnabled) _ = RunPruneAsync(announce: false); // every 30 minutes
+        if (_tick % 60 == 0) _ = RunSpaceCheckAsync(announce: false); // every minute
 
         if (_previewPlaying && _tick % 2 == 0)
         {
@@ -1032,7 +1042,7 @@ public partial class MainWindow : Window
             var drive = new DriveInfo(root);
             var free = drive.AvailableFreeSpace;
             FreeSpaceValue.Text = $"{Format.Bytes(free)} on {drive.Name.TrimEnd('\\')}";
-            FreeSpaceValue.Foreground = free < 2L * 1024 * 1024 * 1024
+            FreeSpaceValue.Foreground = free < LowDisk || _diskLow
                 ? (Brush)FindResource("RecRedBrush")
                 : ThemeBrush("TextFillColorPrimaryBrush");
         }
@@ -1243,6 +1253,9 @@ public partial class MainWindow : Window
             AppendLog("Looking for people and vehicles while recording: off.");
             _detections.StopFollowing();
         }
+
+        UpdateKeepActivityHint();
+        UpdateAlertUi();
 
         // Which kinds are shown changed: refresh the lists and the viewer's timeline.
         RefreshDetectionSummaries();
@@ -1707,7 +1720,7 @@ public partial class MainWindow : Window
             _tray.ViewerRequested += OpenViewer;
             _tray.ToggleRecordingRequested += ToggleRecording;
             _tray.ExitRequested += ExitFromTray;
-            _tray.Visible = _settings.CloseToTray;
+            _tray.Visible = TrayWanted;
             UpdateTray();
         }
         catch (Exception ex)
@@ -1811,7 +1824,7 @@ public partial class MainWindow : Window
         if (!_uiReady) return;
         _settings.CloseToTray = CloseToTrayCheck.IsChecked == true;
         _settings.Save();
-        if (_tray != null) _tray.Visible = _settings.CloseToTray;
+        if (_tray != null) _tray.Visible = TrayWanted;
     }
 
     private void ClickToPauseCheck_Changed(object sender, RoutedEventArgs e)
@@ -2037,13 +2050,7 @@ public partial class MainWindow : Window
                 AppendLog($"Deleted {result.Deleted} recording(s) older than {days} days, freeing {Format.Bytes(result.BytesFreed)}." +
                           (result.Failed > 0 ? $" {result.Failed} couldn't be deleted (open in another program?) and will be retried." : ""));
 
-                var deleted = new HashSet<string>(result.DeletedPaths, StringComparer.OrdinalIgnoreCase);
-                foreach (var path in deleted) _detections.Forget(path);
-                for (int i = _files.Count - 1; i >= 0; i--)
-                    if (deleted.Contains(_files[i].Path)) _files.RemoveAt(i);
-                if (_sessionFiles.RemoveAll(f => deleted.Contains(f.Path)) > 0) RaiseStreamStateChanged();
-                NoFilesText.Visibility = _files.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-                UpdateFreeSpace();
+                ForgetDeleted(result.DeletedPaths);
             }
             else if (announce)
             {

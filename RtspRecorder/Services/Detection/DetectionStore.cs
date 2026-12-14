@@ -36,8 +36,15 @@ public static class DetectionStore
         Converters = { new JsonStringEnumConverter() },
     };
 
+    /// <summary>Pictures of what was found (the Activity lists' small pictures), one folder per recording.</summary>
+    public const string PicturesFolderName = "Pictures";
+
     public static string PathFor(string videoPath) =>
         Path.Combine(Path.GetDirectoryName(videoPath) ?? "", FolderName, Path.GetFileName(videoPath) + ".json");
+
+    /// <summary>"&lt;recordings folder&gt;\Detections\Pictures\&lt;recording file name&gt;".</summary>
+    public static string PicturesFolderFor(string videoPath) =>
+        Path.Combine(Path.GetDirectoryName(videoPath) ?? "", FolderName, PicturesFolderName, Path.GetFileName(videoPath));
 
     public static DetectionFile? Load(string videoPath)
     {
@@ -79,6 +86,21 @@ public static class DetectionStore
         {
             // In use or gone; tidied up next time.
         }
+        DeletePictures(videoPath);
+    }
+
+    /// <summary>Deletes the pictures of what was found in a recording.</summary>
+    public static void DeletePictures(string videoPath)
+    {
+        try
+        {
+            var pictures = PicturesFolderFor(videoPath);
+            if (Directory.Exists(pictures)) Directory.Delete(pictures, recursive: true);
+        }
+        catch
+        {
+            // In use or gone; tidied up next time.
+        }
     }
 
     /// <summary>Removes saved results whose recording no longer exists (deleted or moved). Returns how many.</summary>
@@ -101,6 +123,22 @@ public static class DetectionStore
                 catch
                 {
                     // Try again next time.
+                }
+            }
+            var pictures = Path.Combine(folder, PicturesFolderName);
+            if (Directory.Exists(pictures))
+            {
+                foreach (var dir in Directory.EnumerateDirectories(pictures))
+                {
+                    if (File.Exists(Path.Combine(recordingsFolder, Path.GetFileName(dir)))) continue;
+                    try
+                    {
+                        Directory.Delete(dir, recursive: true);
+                    }
+                    catch
+                    {
+                        // Try again next time.
+                    }
                 }
             }
         }
