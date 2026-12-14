@@ -33,6 +33,20 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         </Style>
 
+        <!-- Settings tab: each group in a card of its own, like the Updates card and the other Ready apps -->
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Padding" Value="14,10,14,14" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+        </Style>
+        <Style x:Key="CardTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
         <Style x:Key="StatLabel" TargetType="TextBlock">
             <Setter Property="Margin" Value="0,3,12,3" />
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -571,104 +585,128 @@
                     <!-- Advanced -->
                     <TabItem x:Name="AdvancedTab" Header="Settings">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,0,8,8">
-                            <StackPanel>
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Closing the window" />
-                                <CheckBox x:Name="CloseToTrayCheck" Checked="CloseToTrayCheck_Changed" Unchecked="CloseToTrayCheck_Changed">
-                                    <TextBlock TextWrapping="Wrap" Text="Keep running in the system tray when I close the window" />
-                                </CheckBox>
-                                <TextBlock Style="{StaticResource Hint}"
-                                           Text="Recording carries on in the background. Click the tray icon to open the window again; right-click it for the viewer, recording, or Exit." />
+                            <StackPanel Margin="0,10,0,0">
+                                <!-- General -->
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource CardTitle}" Text="General" />
+                                        <CheckBox x:Name="CloseToTrayCheck" Margin="0,12,0,0" Checked="CloseToTrayCheck_Changed" Unchecked="CloseToTrayCheck_Changed">
+                                            <TextBlock TextWrapping="Wrap" Text="Keep running in the system tray when I close the window" />
+                                        </CheckBox>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Recording carries on in the background. Click the tray icon to open the window again; right-click it for the viewer, recording, or Exit." />
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Viewer shortcut" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="HotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False"
-                                             PreviewKeyDown="HotkeyBox_PreviewKeyDown"
-                                             GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus"
-                                             ToolTip="Click here, then press the new shortcut. Backspace removes it." />
-                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Default" Click="ResetHotkey_Click"
-                                            ToolTip="Back to Ctrl+Shift+V" />
-                                </Grid>
-                                <TextBlock x:Name="HotkeyStatusText" Style="{StaticResource Hint}" />
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Settings and logs" />
+                                        <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,0,0,0" />
+                                    </StackPanel>
+                                </Border>
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Full-screen viewer shortcut" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="FullscreenHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False"
-                                             PreviewKeyDown="HotkeyBox_PreviewKeyDown"
-                                             GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus"
-                                             ToolTip="Click here, then press the new shortcut. Backspace removes it." />
-                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Default" Click="ResetFullscreenHotkey_Click"
-                                            ToolTip="Back to Ctrl+Shift+F" />
-                                </Grid>
-                                <TextBlock x:Name="FullscreenHotkeyStatusText" Style="{StaticResource Hint}" />
+                                <!-- Viewer -->
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource CardTitle}" Text="Viewer" />
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Viewer shortcut" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="HotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                                     PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                                                     GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus"
+                                                     ToolTip="Click here, then press the new shortcut. Backspace removes it." />
+                                            <Button Grid.Column="1" Margin="6,0,0,0" Content="Default" Click="ResetHotkey_Click"
+                                                    ToolTip="Back to Ctrl+Shift+V" />
+                                        </Grid>
+                                        <TextBlock x:Name="HotkeyStatusText" Style="{StaticResource Hint}" />
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Viewer" />
-                                <CheckBox x:Name="ClickToPauseCheck" Checked="ClickToPauseCheck_Changed" Unchecked="ClickToPauseCheck_Changed">
-                                    <TextBlock TextWrapping="Wrap" Text="Click the picture to pause and play" />
-                                </CheckBox>
-                                <TextBlock Style="{StaticResource Hint}" Text="A double-click still switches full screen on and off." />
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Full-screen viewer shortcut" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="FullscreenHotkeyBox" IsReadOnly="True" IsReadOnlyCaretVisible="False"
+                                                     PreviewKeyDown="HotkeyBox_PreviewKeyDown"
+                                                     GotKeyboardFocus="HotkeyBox_GotKeyboardFocus" LostKeyboardFocus="HotkeyBox_LostKeyboardFocus"
+                                                     ToolTip="Click here, then press the new shortcut. Backspace removes it." />
+                                            <Button Grid.Column="1" Margin="6,0,0,0" Content="Default" Click="ResetFullscreenHotkey_Click"
+                                                    ToolTip="Back to Ctrl+Shift+F" />
+                                        </Grid>
+                                        <TextBlock x:Name="FullscreenHotkeyStatusText" Style="{StaticResource Hint}" />
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Web access" />
-                                <CheckBox x:Name="WebEnabledCheck" Checked="WebEnabledCheck_Changed" Unchecked="WebEnabledCheck_Changed">
-                                    <TextBlock TextWrapping="Wrap" Text="Watch and control the app from a web browser (phone, tablet or another computer)" />
-                                </CheckBox>
-                                <Grid Margin="0,6,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Password" />
-                                    <PasswordBox x:Name="WebPasswordBox" Grid.Column="1" KeyDown="WebPasswordBox_KeyDown"
-                                                 ToolTip="At least 8 characters. Needed to open the page." />
-                                    <Button x:Name="WebSetPasswordButton" Grid.Column="2" Margin="6,0,0,0" MinWidth="130"
-                                            Content="Set password" Click="WebSetPassword_Click" />
-                                    <TextBlock Grid.Row="1" VerticalAlignment="Center" Margin="0,8,10,0" Text="Port" />
-                                    <TextBox x:Name="WebPortBox" Grid.Row="1" Grid.Column="1" Width="90" Margin="0,8,0,0"
-                                             HorizontalAlignment="Left" LostFocus="WebPortBox_LostFocus" KeyDown="WebPortBox_KeyDown"
-                                             ToolTip="The page's port (1024 to 65535). 8080 is usual." />
-                                </Grid>
-                                <TextBlock x:Name="WebPasswordStatusText" Style="{StaticResource Hint}" />
-                                <CheckBox x:Name="WebOutsideCheck" Margin="0,6,0,0" Checked="WebOutsideCheck_Changed" Unchecked="WebOutsideCheck_Changed">
-                                    <TextBlock TextWrapping="Wrap" Text="Also allow connections from outside the home network" />
-                                </CheckBox>
-                                <TextBlock x:Name="WebStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                    <Button x:Name="OpenWebPageButton" Content="Open in my browser" Click="OpenWebPage_Click" />
-                                    <Button x:Name="CopyWebAddressButton" Margin="6,0,0,0" Content="Copy address" Click="CopyWebAddress_Click" />
-                                </StackPanel>
-                                <TextBlock Style="{StaticResource Hint}"
-                                           Text="The page shows the live picture and recordings with their timeline, and can start and stop recording and change the recording and detection settings. The camera's address and password, deleting old recordings and these web settings can only be changed here on this PC. When you first turn this on, Windows may ask whether to allow the app on networks: allow it on private networks. The page isn't encrypted (http), so for watching away from home, a VPN such as Tailscale is safer than opening a port on your router." />
+                                        <CheckBox x:Name="ClickToPauseCheck" Margin="0,14,0,0" Checked="ClickToPauseCheck_Changed" Unchecked="ClickToPauseCheck_Changed">
+                                            <TextBlock TextWrapping="Wrap" Text="Click the picture to pause and play" />
+                                        </CheckBox>
+                                        <TextBlock Style="{StaticResource Hint}" Text="A double-click still switches full screen on and off." />
+                                    </StackPanel>
+                                </Border>
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="FFmpeg (used for recording)" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="FfmpegPathBox" LostFocus="FfmpegPathBox_LostFocus"
-                                             ToolTip="Leave empty to find ffmpeg.exe automatically" />
-                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Browse…" Click="BrowseFfmpeg_Click" />
-                                </Grid>
-                                <TextBlock x:Name="FfmpegStatusText" Style="{StaticResource Hint}" />
+                                <!-- Web access -->
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource CardTitle}" Text="Web access" />
+                                        <CheckBox x:Name="WebEnabledCheck" Margin="0,12,0,0" Checked="WebEnabledCheck_Changed" Unchecked="WebEnabledCheck_Changed">
+                                            <TextBlock TextWrapping="Wrap" Text="Watch and control the app from a web browser (phone, tablet or another computer)" />
+                                        </CheckBox>
+                                        <Grid Margin="0,6,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="Password" />
+                                            <PasswordBox x:Name="WebPasswordBox" Grid.Column="1" KeyDown="WebPasswordBox_KeyDown"
+                                                         ToolTip="At least 8 characters. Needed to open the page." />
+                                            <Button x:Name="WebSetPasswordButton" Grid.Column="2" Margin="6,0,0,0" MinWidth="130"
+                                                    Content="Set password" Click="WebSetPassword_Click" />
+                                            <TextBlock Grid.Row="1" VerticalAlignment="Center" Margin="0,8,10,0" Text="Port" />
+                                            <TextBox x:Name="WebPortBox" Grid.Row="1" Grid.Column="1" Width="90" Margin="0,8,0,0"
+                                                     HorizontalAlignment="Left" LostFocus="WebPortBox_LostFocus" KeyDown="WebPortBox_KeyDown"
+                                                     ToolTip="The page's port (1024 to 65535). 8080 is usual." />
+                                        </Grid>
+                                        <TextBlock x:Name="WebPasswordStatusText" Style="{StaticResource Hint}" />
+                                        <CheckBox x:Name="WebOutsideCheck" Margin="0,6,0,0" Checked="WebOutsideCheck_Changed" Unchecked="WebOutsideCheck_Changed">
+                                            <TextBlock TextWrapping="Wrap" Text="Also allow connections from outside the home network" />
+                                        </CheckBox>
+                                        <TextBlock x:Name="WebStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <Button x:Name="OpenWebPageButton" Content="Open in my browser" Click="OpenWebPage_Click" />
+                                            <Button x:Name="CopyWebAddressButton" Margin="6,0,0,0" Content="Copy address" Click="CopyWebAddress_Click" />
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="The page shows the live picture and recordings with their timeline, and can start and stop recording and change the recording and detection settings. The camera's address and password, deleting old recordings and these web settings can only be changed here on this PC. When you first turn this on, Windows may ask whether to allow the app on networks: allow it on private networks. The page isn't encrypted (http), so for watching away from home, a VPN such as Tailscale is safer than opening a port on your router." />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Recording: FFmpeg -->
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource CardTitle}" Text="Recording" />
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Recording opens its own connection to the camera, so it keeps going even if you disconnect the preview. If the camera drops off, recording reconnects on its own and continues in a new file." />
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="FFmpeg (does the recording)" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="FfmpegPathBox" LostFocus="FfmpegPathBox_LostFocus"
+                                                     ToolTip="Leave empty to find ffmpeg.exe automatically" />
+                                            <Button Grid.Column="1" Margin="6,0,0,0" Content="Browse…" Click="BrowseFfmpeg_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="FfmpegStatusText" Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </Border>
 
                                 <!-- Performance: everything that changes how hard the PC works -->
-                                <Border x:Name="PerformanceSection" Margin="0,20,0,0" Padding="14,10,14,14" CornerRadius="8" BorderThickness="1"
-                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                                <Border x:Name="PerformanceSection" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
-                                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="Performance" />
+                                        <TextBlock Style="{StaticResource CardTitle}" Text="Performance" />
                                         <TextBlock Style="{StaticResource Hint}"
                                                    Text="Recording saves the video exactly as the camera sends it (no re-encoding), so on its own it uses very little CPU. Finding people and vehicles, and adding the date/time or text to recordings, are the heavy work; these settings choose what does it." />
 
@@ -695,15 +733,8 @@
                                     </StackPanel>
                                 </Border>
 
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="About recordings" />
-                                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,0"
-                                           Text="Recording opens its own connection to the camera, so it keeps going even if you disconnect the preview. If the camera drops off, recording reconnects on its own and continues in a new file." />
-
-                                <TextBlock Style="{StaticResource FieldLabel}" Text="Settings and logs" />
-                                <TextBlock x:Name="SettingsPathText" Style="{StaticResource Hint}" Margin="0,0,0,0" />
-
                                 <!-- Updates: the version, a new version with what's new, the two switches, and links (UpdatesCard.xaml) -->
-                                <local:UpdatesCard x:Name="UpdatesCardView" Margin="0,20,0,0" />
+                                <local:UpdatesCard x:Name="UpdatesCardView" />
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>

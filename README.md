@@ -28,7 +28,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.9.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.10.1-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -64,7 +64,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.9.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.10.1-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -262,11 +262,22 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
 
 ## Settings tab
 
+The settings here are grouped in cards: **General**, **Viewer**, **Web access**, **Recording**, **Performance**
+and **Updates**.
+
+<img src="docs/settings-tab.png" width="394" alt="The Settings tab's Performance card (where detection runs, the encoder for recordings with the date/time or text, and the preview buffer) and the top of the Updates card">
+
+**General**
+
 - **Keep running in the system tray when I close the window:** the close button hides the app to the
   notification area instead of exiting, and recording carries on. The tray icon's lens turns red while
   recording. Click the tray icon to bring the window back. Right-click it to open the viewer, start or stop recording, or **Exit**. Starting the app again
   also brings the hidden window back, since only one copy runs per settings folder. Windows 11 first puts
   new tray icons under the **^** (hidden icons) arrow; drag it onto the taskbar to keep it visible.
+- **Settings and logs:** the folders the app keeps them in (see [How it behaves](#how-it-behaves)).
+
+**Viewer**
+
 - **Viewer shortcut:** click the box and press a new combination (Ctrl, Alt or the Windows key plus a key).
   Backspace removes it, and **Default** goes back to Ctrl+Shift+V. The shortcut works system-wide, even while
   the app is minimized or in the tray. While the app is running, other programs don't receive that
@@ -279,19 +290,28 @@ one. For a recording that hasn't been checked, the viewer offers **Find people a
   (for example Find in Files), so pick something else if you rely on that.
 - **Click the picture to pause and play** (on by default): a click on the viewer's picture pauses or plays.
   Turn it off if you'd rather a click did nothing. Double-clicking still switches full screen either way.
-- **Web access:** see [Web page](#web-page-watch-and-control-from-a-browser).
-- **Performance:** the settings that change how hard the PC works, in one place. Recording on its own copies
-  the camera's video and uses very little CPU; the heavy work is finding people and vehicles, and adding the
-  date/time or text to recordings.
-  - **Finding people and vehicles runs on:** *Graphics card if possible* (recommended; it looks closer and
-    finds more distant people) or *CPU only*. See [Detection tab](#detection-tab-people-and-vehicles-on-the-timeline).
-  - **Encoder for recordings with the date/time or text:** *Automatic* (the graphics card's video encoder
-    when it works, otherwise the CPU) or *Software* (x264 on the CPU). Used only when the overlay is added to
-    recordings, from the next recording.
-  - **Preview buffer:** how many milliseconds of video the preview and the viewer's live picture keep in
-    hand. Lower means less delay, higher is smoother over a weak network. Recordings aren't affected.
-- **Updates:** the version, checking for updates, what's new in a new version, and links to the source code,
-  the releases and the issues page. See [Updates](#updates).
+
+**Web access:** see [Web page](#web-page-watch-and-control-from-a-browser).
+
+**Recording**
+
+- **FFmpeg (does the recording):** leave the box empty and the app finds `ffmpeg.exe` by itself (the line
+  under it says which one it uses), or click **Browse…** to pick one.
+
+**Performance:** the settings that change how hard the PC works, in one place. Recording on its own copies
+the camera's video and uses very little CPU; the heavy work is finding people and vehicles, and adding the
+date/time or text to recordings.
+
+- **Finding people and vehicles runs on:** *Graphics card if possible* (recommended; it looks closer and
+  finds more distant people) or *CPU only*. See [Detection tab](#detection-tab-people-and-vehicles-on-the-timeline).
+- **Encoder for recordings with the date/time or text:** *Automatic* (the graphics card's video encoder
+  when it works, otherwise the CPU) or *Software* (x264 on the CPU). Used only when the overlay is added to
+  recordings, from the next recording.
+- **Preview buffer:** how many milliseconds of video the preview and the viewer's live picture keep in
+  hand. Lower means less delay, higher is smoother over a weak network. Recordings aren't affected.
+
+**Updates:** the version, checking for updates, what's new in a new version, and links to the source code,
+the releases and the issues page. See [Updates](#updates).
 
 ## Web page (watch and control from a browser)
 
