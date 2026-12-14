@@ -75,7 +75,7 @@ public sealed class DetectionService : IDisposable, IDetectionView
     /// <summary>"the graphics card" / "the CPU" once the model has loaded; null before.</summary>
     public string? Device { get; private set; }
 
-    /// <summary>What the live part is doing, for the Detection tab.</summary>
+    /// <summary>What the live part is doing, for the Detection card.</summary>
     public string Status { get; private set; } = "";
 
     /// <summary>What the background check of older recordings is doing.</summary>

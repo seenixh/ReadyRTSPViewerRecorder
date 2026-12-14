@@ -11,7 +11,7 @@ using RtspRecorder.Services.Web;
 
 namespace RtspRecorder;
 
-// Web access: watching and controlling the app from a browser (Settings tab), and what the web page can see and do.
+// Web access: watching and controlling the app from a browser (Settings, Web access), and what the web page can see and do.
 public partial class MainWindow
 {
     private WebServer? _webServer;
@@ -22,7 +22,7 @@ public partial class MainWindow
     private bool _settingWebQuietly;
     private long _webChanges; // bumped when recordings or what was found in them change (the page reloads them)
 
-    // ------------------------------------------------------------------ Settings tab
+    // ------------------------------------------------------------------ Web access card
 
     private void LoadWebSettingsIntoUi()
     {
@@ -381,7 +381,7 @@ public partial class MainWindow
 
         if (update.Detection is { } d)
         {
-            // Through the Detection tab's own controls, which apply and save the settings as usual.
+            // Through the Detection card's own controls, which apply and save the settings as usual.
             if (d.Enabled is { } enabled) DetectEnabledCheck.IsChecked = enabled;
             if (d.People is { } people) DetectPeopleCheck.IsChecked = people;
             if (d.Vehicles is { } vehicles) DetectVehiclesCheck.IsChecked = vehicles;

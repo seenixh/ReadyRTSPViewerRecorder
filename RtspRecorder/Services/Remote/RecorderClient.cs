@@ -105,7 +105,7 @@ internal sealed partial class RecorderClient : IDisposable
         if (session.App != AppName)
             return (SignInResult.NotTheApp, $"{Address} answered, but it isn't the web page of Ready RTSP Viewer/Recorder.");
         if (!session.HasPassword)
-            return (SignInResult.NotTheApp, "The web page on that PC has no password yet. Set one there first (Settings tab, Web access).");
+            return (SignInResult.NotTheApp, "The web page on that PC has no password yet. Set one there first (Settings, Web access).");
 
         try
         {
@@ -219,7 +219,7 @@ internal sealed partial class RecorderClient : IDisposable
         TaskCanceledException => "It didn't answer in time.",
         HttpRequestException { InnerException: SocketException s } => s.SocketErrorCode switch
         {
-            SocketError.ConnectionRefused => "Nothing answered on that port: is the web page turned on there (Settings tab, Web access)?",
+            SocketError.ConnectionRefused => "Nothing answered on that port: is the web page turned on there (Settings, Web access)?",
             SocketError.HostNotFound or SocketError.NoData => "That PC name wasn't found on the network.",
             SocketError.TimedOut or SocketError.HostUnreachable or SocketError.NetworkUnreachable =>
                 "The PC didn't answer: is it on, and is this PC on the same network?",

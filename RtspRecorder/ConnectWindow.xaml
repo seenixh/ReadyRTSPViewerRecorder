@@ -25,7 +25,7 @@
     <StackPanel Margin="24,16,24,20">
         <TextBlock FontSize="20" FontWeight="SemiBold" Text="Watch a recording PC" />
         <TextBlock Style="{StaticResource Hint}" FontSize="13"
-                   Text="Ready RTSP Viewer shows the camera and recordings of a PC that runs the full installation of Ready RTSP Viewer/Recorder. On that PC, turn on the web page (Settings tab, Web access) and give it a password." />
+                   Text="Ready RTSP Viewer shows the camera and recordings of a PC that runs the full installation of Ready RTSP Viewer/Recorder. On that PC, turn on the web page (Settings, Web access) and give it a password." />
 
         <TextBlock Style="{StaticResource FieldLabel}" Text="Recording PC" />
         <Grid>

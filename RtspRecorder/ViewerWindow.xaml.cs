@@ -177,6 +177,8 @@ public partial class ViewerWindow : Window
         _range = main.ActivityRange;
         RangeButton.ContextMenu = BuildRangeMenu();
         UpdateRangeUi();
+        KindsButton.ContextMenu = BuildKindsMenu();
+        UpdateKindsUi();
 
         TimelineSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => _dragging = true));
         TimelineSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) =>
@@ -1200,6 +1202,9 @@ public partial class ViewerWindow : Window
             item.Click += (_, _) => SetRange(length);
             menu.Items.Add(item);
         }
+        menu.Items.Add(new Separator());
+        var pictures = HoverPicturesItem();
+        menu.Items.Add(pictures);
 
         menu.Opened += (_, _) =>
         {
@@ -1214,6 +1219,7 @@ public partial class ViewerWindow : Window
                 }
             }
             recording.IsChecked = _range == null;
+            pictures.IsChecked = _host.Settings.ViewerHoverPictures; // (also set from a mark's menu)
             custom.IsChecked = _range != null && !isPreset;
             custom.Header = custom.IsChecked ? $"Custom time ({LongStep(_range!.Value)})…" : "Custom time…";
         };
@@ -1268,6 +1274,103 @@ public partial class ViewerWindow : Window
 
     /// <summary>"last 24 hours", "last 90 minutes" … (or "current recording").</summary>
     private static string RangeName(TimeSpan? range) => range is { } r ? "last " + LongStep(r) : "current recording";
+
+    // ------------------------------------------------------------------ which kinds the timeline shows (the filter)
+
+    /// <summary>The filter leaves out some of what's on the timeline (said in the summary and the empty Activity list).</summary>
+    private bool _filterHides;
+
+    private static readonly (DetectionCategory Kind, string Name)[] Kinds =
+        [(DetectionCategory.Person, "People"), (DetectionCategory.Vehicle, "Vehicles"), (DetectionCategory.Animal, "Animals")];
+
+    /// <summary>The viewer's filter, of what's marked at all (<see cref="IViewerHost.Shows"/>).</summary>
+    private bool ViewerShows(DetectionCategory kind) => kind switch
+    {
+        DetectionCategory.Person => _host.Settings.ViewerShowPeople,
+        DetectionCategory.Vehicle => _host.Settings.ViewerShowVehicles,
+        _ => _host.Settings.ViewerShowAnimals,
+    };
+
+    private void SetViewerShows(DetectionCategory kind, bool show)
+    {
+        if (kind == DetectionCategory.Person) _host.Settings.ViewerShowPeople = show;
+        else if (kind == DetectionCategory.Vehicle) _host.Settings.ViewerShowVehicles = show;
+        else _host.Settings.ViewerShowAnimals = show;
+        _host.Settings.Save();
+        UpdateKindsUi();
+        UpdateDetectionMarks(Timeline());
+    }
+
+    private void KindsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = KindsButton.ContextMenu;
+        menu.PlacementTarget = KindsButton;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>A tick for each kind (it stays open, to change more than one), and Show all.</summary>
+    private ContextMenu BuildKindsMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(new MenuItem { Header = "Show on the timeline", IsEnabled = false });
+        var entries = new List<(MenuItem Item, TextBlock Label, DetectionCategory Kind, string Name)>();
+        foreach (var (kind, name) in Kinds)
+        {
+            var label = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center };
+            var dot = new System.Windows.Shapes.Ellipse
+            {
+                Width = 9, Height = 9, Fill = TimelineMarks.BrushFor(kind), Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            var item = new MenuItem
+            {
+                Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, label } },
+                IsCheckable = true, StaysOpenOnClick = true,
+            };
+            item.Click += (_, _) => SetViewerShows(kind, item.IsChecked);
+            menu.Items.Add(item);
+            entries.Add((item, label, kind, name));
+        }
+        menu.Items.Add(new Separator());
+        var all = new MenuItem { Header = "Show all" };
+        all.Click += (_, _) =>
+        {
+            _host.Settings.ViewerShowPeople = _host.Settings.ViewerShowVehicles = _host.Settings.ViewerShowAnimals = true;
+            _host.Settings.Save();
+            UpdateKindsUi();
+            UpdateDetectionMarks(Timeline());
+        };
+        menu.Items.Add(all);
+
+        menu.Opened += (_, _) =>
+        {
+            Menu_Opened(menu, new RoutedEventArgs());
+            foreach (var (item, label, kind, name) in entries)
+            {
+                // A kind that isn't marked at all (detection is set not to) can't be shown
+                bool marked = _host.Shows(kind);
+                item.IsEnabled = marked;
+                item.IsChecked = marked && ViewerShows(kind);
+                label.Text = marked ? name : name + " (not marked)";
+            }
+        };
+        menu.Closed += (_, _) => Menu_Closed(menu, new RoutedEventArgs());
+        return menu;
+    }
+
+    /// <summary>The filter button says what's shown: "All", "People and vehicles", "None" …</summary>
+    private void UpdateKindsUi()
+    {
+        var marked = Kinds.Where(k => _host.Shows(k.Kind)).ToList();
+        var shown = marked.Where(k => ViewerShows(k.Kind)).Select(k => k.Name).ToList();
+        string text = shown.Count == marked.Count ? "All"
+            : shown.Count == 0 ? "None"
+            : shown.Count == 1 ? shown[0]
+            : string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[^1].ToLowerInvariant();
+        if (shown.Count > 1) text = text[0] + text[1..].ToLowerInvariant();
+        if (KindsText.Text != text) KindsText.Text = text;
+    }
 
     // ------------------------------------------------------------------ recordings list
 
@@ -1385,6 +1488,7 @@ public partial class ViewerWindow : Window
         var toCheck = new List<RecordingFile>();
         var toLoad = new List<string>();
         var all = new List<DetectedEvent>();
+        var hidden = new List<DetectedEvent>(); // left out by the viewer's filter
         if (timeline is { } t)
         {
             double total = Math.Max(1, (t.End - t.Start).TotalSeconds);
@@ -1414,6 +1518,11 @@ public partial class ViewerWindow : Window
                     var from = start + TimeSpan.FromSeconds(e.Start);
                     var to = start + TimeSpan.FromSeconds(e.End);
                     if (to < t.Start || from > t.End) continue;
+                    if (!ViewerShows(e.Category))
+                    {
+                        hidden.Add(e);
+                        continue;
+                    }
                     all.Add(e);
                     marks.Add(new TimelineMark(e.Category, (from - t.Start).TotalSeconds / total, (to - t.Start).TotalSeconds / total, from, to, e.Count,
                         file, e));
@@ -1429,6 +1538,11 @@ public partial class ViewerWindow : Window
 
         // Header: what's on this timeline, and stepping between it.
         var summary = DetectionStore.Summary(all, _host.Shows);
+        // What the filter leaves out is said too, so an empty timeline isn't taken for "nothing found"
+        var left = DetectionStore.Summary(hidden, _ => true);
+        _filterHides = left.Length > 0;
+        if (left.Length > 0) summary = summary.Length > 0 ? $"{summary} · {left} hidden" : $"Hidden by the filter: {left}";
+        UpdateKindsUi(); // (what's marked at all can change meanwhile)
         // A file checked by an older version of the detector keeps its marks, but can be checked again.
         bool fileNotChecked = !range && _mode == Mode.File && (notChecked || outdated) && !checking;
         DetectionSummaryText.Text = summary.Length > 0 ? summary + (checking || toLoad.Count > 0 ? " so far" : "")

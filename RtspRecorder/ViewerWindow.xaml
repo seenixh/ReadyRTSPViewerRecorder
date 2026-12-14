@@ -253,6 +253,15 @@
                                     <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70D;" Margin="6,0,0,0" />
                                 </StackPanel>
                             </Button>
+                            <Button x:Name="KindsButton" Style="{StaticResource PanelButton}" Margin="6,0,0,0" Height="28" Padding="8,0"
+                                    VerticalAlignment="Center" Click="KindsButton_Click"
+                                    ToolTip="Which finds the timeline and the Activity list show: people, vehicles and animals">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="&#xE71C;" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="KindsText" FontSize="12" Text="All" VerticalAlignment="Center" />
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70D;" Margin="6,0,0,0" />
+                                </StackPanel>
+                            </Button>
                         </local:TextThenPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0,0,0"

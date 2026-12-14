@@ -413,7 +413,7 @@ internal sealed class RemoteRecorder : IViewerHost, IDetectionView, IDisposable
 
     public IDetectionView Detections => this;
 
-    // The recording PC only sends what its Detection tab is set to show.
+    // The recording PC only sends what its Detection card is set to show.
     public bool Shows(DetectionCategory category) => true;
 
     public void ScanForDetections(RecordingFile file)

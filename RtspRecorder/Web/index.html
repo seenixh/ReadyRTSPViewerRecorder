@@ -164,10 +164,10 @@
       </nav>
 
       <section id="tab-activity" class="panel">
-        <div class="legend small">
-          <span><i class="sw person"></i>People</span>
-          <span><i class="sw vehicle"></i>Vehicles</span>
-          <span><i class="sw animal"></i>Animals</span>
+        <div class="legend small" role="group" aria-label="Show on the timeline">
+          <button type="button" class="kind" data-kind="person" aria-pressed="true" title="Show or hide people on the timeline and in this list"><i class="sw person"></i>People</button>
+          <button type="button" class="kind" data-kind="vehicle" aria-pressed="true" title="Show or hide vehicles on the timeline and in this list"><i class="sw vehicle"></i>Vehicles</button>
+          <button type="button" class="kind" data-kind="animal" aria-pressed="true" title="Show or hide animals on the timeline and in this list"><i class="sw animal"></i>Animals</button>
         </div>
         <div id="activityList" class="list"></div>
       </section>

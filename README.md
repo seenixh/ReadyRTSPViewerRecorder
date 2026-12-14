@@ -15,13 +15,13 @@ the recordings as a clip, and keep the drive from filling up.
 The camera pictures in the screenshots are AI-generated scenes (a back yard, a front yard and a city street),
 not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
-![The main window: the stream address, a live preview of a front-door camera, the recording status and the Recording tab's settings](docs/main-window.jpg)
+![The main window: the stream address, a live preview of a front-door camera, the recording status, and the Settings tab with Find a setting and the Recording card](docs/main-window.jpg)
 
 ![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the Activity list shows a picture of each find](docs/viewer.jpg)
 
 ![The web page in a browser: a city-street recording paused at a mark, the timeline with the marks, and the Activity list with a picture of each find and a button to save it as a clip](docs/web-page.jpg)
 
-![The Detection tab beside a city-street camera: looking for people and vehicles while recording, which kinds to mark, and the sensitivity](docs/detection-tab.jpg)
+![The Detection card beside a city-street camera, with the panel widened so the list of cards shows beside them: looking for people and vehicles while recording, which kinds to mark, and the sensitivity](docs/detection.jpg)
 
 ![Choosing a close-up area: a box dragged over the far end of the street, which detection also looks at in full detail](docs/close-up.jpg)
 
@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.11.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.12.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.11.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.12.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -97,7 +97,7 @@ removing anything.
 ### Updates
 
 New versions are published on the [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases).
-The **Updates** card at the bottom of the **Settings** tab shows the version, **Check for updates** (and when it
+The **Updates** card at the bottom of [Settings](#the-settings-page) shows the version, **Check for updates** (and when it
 last checked), and two switches, both on unless you turn them off:
 
 - **Check for updates automatically:** a minute after the app starts and then about once a day. A check only asks
@@ -148,8 +148,8 @@ Requirements:
 
 - Windows 10 or 11, 64-bit, with the .NET 10 Desktop Runtime and the ASP.NET Core 10 Runtime (for the web page).
 - FFmpeg, which does the recording. The app looks for `ffmpeg.exe` next to `RtspRecorder.exe`, on the PATH,
-  and in the usual winget, Chocolatey and Scoop install folders. You can also choose it on the **Settings**
-  tab. To install it: `winget install Gyan.FFmpeg`.
+  and in the usual winget, Chocolatey and Scoop install folders. You can also choose it in **Settings**, on
+  the **Recording** card. To install it: `winget install Gyan.FFmpeg`.
 
 The first launch from a new folder can take around 15 seconds while Windows scans the bundled VLC
 libraries. After that it starts in about a second.
@@ -163,7 +163,7 @@ libraries. After that it starts in about a second.
    switches to UDP when the server doesn't accept TCP. VLC's built-in RTSP server, which many Raspberry Pi
    camera setups use, accepts only UDP.
 2. Click **Connect** to preview the stream.
-3. On the **Recording** tab, choose:
+3. In **Settings** (beside the preview), on the **Recording** card, choose:
    - **Save recordings to**: the output folder.
    - **File name prefix**: files are named `prefix_YYYY-MM-DD_HH-MM-SS.ext`.
    - **Format**: MP4 (fragmented, so a file still plays if the PC crashes mid-recording), MKV, or TS.
@@ -174,6 +174,8 @@ libraries. After that it starts in about a second.
    - **Record audio**: camera audio is converted to AAC so it fits in any container.
    - **Connect and start recording when the app opens**: for unattended use. You can also start the app
      with `RtspRecorder.exe --autostart`.
+
+   And on the **Delete old recordings** card:
    - **Automatically delete recordings older than N days**: when on, old recordings are deleted
      automatically, without asking. The check runs when the app starts and every 30 minutes, and deletion
      is permanent (not to the Recycle Bin). Only video files this app named
@@ -200,8 +202,8 @@ animals as it's recorded. Once a file is finished and checked to the end, only t
 found are kept, each as a file of its own (with **N seconds before and after**, 15 by default), and the rest
 is deleted, without asking. A file where nothing was found is deleted.
 
-- It needs detection on (Detection tab), and only the kinds ticked there count. Something in an
-  [area to ignore](#detection-tab-people-and-vehicles-on-the-timeline) counts as nothing found.
+- It needs detection on (the Detection card), and only the kinds ticked there count. Something in an
+  [area to ignore](#detection-people-and-vehicles-on-the-timeline) counts as nothing found.
 - A file that's mostly activity is kept whole. So is one with less than 30 seconds without activity, since
   cutting it would save little.
 - Each part keeps its marks, and is named after the time it starts, so it sits in the lists and the timeline
@@ -215,7 +217,27 @@ is deleted, without asking. A file where nothing was found is deleted.
 While recording, **Next file in** on the recording card counts down to the next new file. It turns yellow
 80 % of the way through the file and red at 90 %. The viewer shows the same countdown.
 
-## Overlay tab (date, time and text on the video)
+## The Settings page
+
+Everything you can set is on the **Settings** tab beside the preview, in cards: **Recording**, **Delete old
+recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, **Web access**, **Performance** and
+**Updates**. Changes apply as you make them.
+
+- **Find a setting** (Ctrl+F): type a word or two, such as *phone* or *free space*, and the settings that have
+  them are listed, with the card each is on. Enter or a click goes there, and the setting lights up for a
+  moment. The arrow keys go through the list, and Esc clears the search.
+- **The list of cards:** when there's room, the cards and their parts are listed beside them. Click one to go
+  there; the list follows as you scroll.
+- **A wider panel:** drag the grab bar between the video and the panel. The video keeps enough room for its
+  buttons, and the width is remembered. Double-click the bar to go back to the usual width.
+- **A window of its own:** the button beside **Find a setting** moves the settings into a window of their own,
+  as big as you like, and the panel offers **Show the window** and **Put them back here**. Closing that window,
+  or the same button, puts them back. Its size and place are remembered, and it opens again the next time the
+  app starts. It goes to the tray and comes back with the main window.
+
+<img src="docs/settings-window.png" width="700" alt="The settings in a window of their own: Find a setting has found the settings with the word phone, and the first one, Send an alert to my phone on the Alerts card, is lit up">
+
+## Overlay (date, time and text on the video)
 
 - **Date and time:** pick a format (for example `2026-11-28 14:05:09` or `11/28/2026 02:05:09 PM`), on one
   line or with the date above the time.
@@ -233,13 +255,13 @@ While recording, **Next file in** on the recording card counts down to the next 
   - If both are in exactly the same spot, the date and time go above the text.
 - **Add it to recordings:** FFmpeg draws it into the video. That means re-encoding instead of copying. In
   **Automatic**, the encoder is the graphics card's (NVIDIA NVENC, Intel Quick Sync or AMD AMF) when one
-  works, otherwise x264 on the CPU; it's chosen on the Settings tab under **Performance**. Files come out at
+  works, otherwise x264 on the CPU; it's chosen on the **Performance** card. Files come out at
   about the camera's own bitrate. Changes take effect the next time you start recording.
 - **Show it on the live picture:** the preview and the viewer's live view show it where recordings will
   have it, so you can arrange it before recording. Hover over it on the preview to see the frame you can
   drag.
 
-## Detection tab (people and vehicles on the timeline)
+## Detection (people and vehicles on the timeline)
 
 While recording, Ready RTSP Viewer/Recorder looks for **people and vehicles that move** and marks them on the viewer's
 timeline: green for people, blue for vehicles, purple for animals (off by default).
@@ -257,11 +279,11 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
 - **Live:** the recording is checked as it's written, so marks appear a few seconds after someone moves.
 - **On the graphics card** (any DirectX 12 card: Intel, NVIDIA or AMD), each picture is looked at in two
   halves, which finds smaller, more distant people. Without one, the CPU looks at whole pictures, fewer per
-  second, and may miss distant people. Which one it uses is chosen on the Settings tab under
-  **Performance**.
+  second, and may miss distant people. Which one it uses is chosen on the
+  **Performance** card.
 - **Sensitivity:** *Fewer marks* (only clear sightings), *Normal*, or *More marks* (also unclear, distant
   ones).
-- **Look closer at part of the picture:** on the Detection tab, **Choose area…** shows a picture from your
+- **Look closer at part of the picture:** on the Detection card, **Choose area…** shows a picture from your
   newest recording (or the live preview). Drag a box over the part where people and vehicles look small, such
   as the far side of a parking lot. That part is then also looked at in full detail, so a person crossing the
   back of the lot or a car passing between parked cars is found, not just once they come close. Up to
@@ -293,14 +315,16 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
   difference; distance does. Animals: the model knows
   cats, dogs and larger animals, not small ones like squirrels or birds.
 
-In the viewer, hover over a mark to see what it was and when, and click it to watch from just before. The
+In the viewer, hover over a mark to see a picture of what was found, what it was and when, and click it to
+watch from just before. The
 **‹** and **›** buttons by the summary above the timeline (or Ctrl+← / Ctrl+→) jump to the previous or next
 one. For a recording that hasn't been checked, the viewer offers **Find people and vehicles**. The viewer's
-and the web page's **Activity** lists show a small picture of each find.
+and the web page's **Activity** lists show a small picture of each find. Both can show only people, vehicles
+or animals (see [Viewer](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen) and [Web page](#web-page-watch-and-control-from-a-browser)).
 
 ### Alerts
 
-Off by default. At the bottom of the Detection tab:
+Off by default. On the **Alerts** card:
 
 - **Show a Windows notification:** a notification from the tray icon (which then shows even if the app
   doesn't close to the tray). Click it to open the viewer at that moment.
@@ -322,12 +346,9 @@ time, the camera's file name prefix and, if you chose it, the picture. On ntfy.s
 name can read it, so keep the made-up name to yourself, or use your own ntfy server with an access token.
 ntfy.sh keeps pictures for a few hours. Windows notifications stay on the PC.
 
-## Settings tab
+## Other settings
 
-The settings here are grouped in cards: **General**, **Viewer**, **Web access**, **Recording**, **Performance**
-and **Updates**.
-
-<img src="docs/settings-tab.png" width="394" alt="The Settings tab's Performance card (where detection runs, the encoder for recordings with the date/time or text, and the preview buffer) and the top of the Updates card">
+The cards not described above.
 
 **General**
 
@@ -355,7 +376,7 @@ and **Updates**.
 
 **Web access:** see [Web page](#web-page-watch-and-control-from-a-browser).
 
-**Recording**
+**Recording** (the rest of it is under [Using it](#using-it))
 
 - **FFmpeg (does the recording):** leave the box empty and the app finds `ffmpeg.exe` by itself (the line
   under it says which one it uses), or click **Browse…** to pick one.
@@ -365,7 +386,7 @@ the camera's video and uses very little CPU; the heavy work is finding people an
 date/time or text to recordings.
 
 - **Finding people and vehicles runs on:** *Graphics card if possible* (recommended; it looks closer and
-  finds more distant people) or *CPU only*. See [Detection tab](#detection-tab-people-and-vehicles-on-the-timeline).
+  finds more distant people) or *CPU only*. See [Detection](#detection-people-and-vehicles-on-the-timeline).
 - **Encoder for recordings with the date/time or text:** *Automatic* (the graphics card's video encoder
   when it works, otherwise the CPU) or *Software* (x264 on the CPU). Used only when the overlay is added to
   recordings, from the next recording.
@@ -380,7 +401,7 @@ the releases and the issues page. See [Updates](#updates).
 Watch and control the app from a phone, tablet or another computer's web browser on your home network. It's
 off until you turn it on.
 
-1. On the **Settings** tab, under **Web access**, type a password (at least 8 characters) and click
+1. In **Settings**, on the **Web access** card, type a password (at least 8 characters) and click
    **Set password**.
 2. Tick **Watch and control the app from a web browser**. The first time, Windows may ask whether to allow
    the app on networks: allow it on **private networks**. The port is 8080 unless you change it.
@@ -404,7 +425,8 @@ The page works like the viewer:
   go live, Home goes to the first recording shown, S saves a picture, C marks a clip's start and end (Esc
   cancels it), M switches the sound, Up/Down change the volume and F switches full screen.
 - **Activity:** what was found, newest first, with a picture of each. Tap one to watch it; the scissors next
-  to it download it as a clip, with 5 seconds before and after.
+  to it download it as a clip, with 5 seconds before and after. The **People**, **Vehicles** and **Animals**
+  buttons above the list hide or show each kind, on the timeline and in the list (kept on that device).
 - **Recordings:** play, download, or check for people and vehicles (one, or all those shown that haven't been
   checked).
 - **Status:** recording state, current file, time to the next file, bitrate, free space, detection, the
@@ -435,7 +457,7 @@ The "Viewer only" installation is the app's viewer on its own, for another PC in
 live picture and the recordings of the PC that records, through that PC's
 [web page](#web-page-watch-and-control-from-a-browser). Nothing is recorded or stored on the viewer's PC.
 
-1. On the PC that records, turn the web page on (**Settings** tab, **Web access**: a password, then tick
+1. On the PC that records, turn the web page on (**Settings**, **Web access**: a password, then tick
    **Watch and control the app from a web browser**).
 2. On the other PC, run Setup and choose **Viewer only (Ready RTSP Viewer)**.
 3. The first time it starts, the **Connection** window asks for the recording PC's address (as shown under
@@ -471,7 +493,7 @@ preview, to open a large viewer window. **Ctrl+Shift+F** opens it in full screen
 and works like a DVR for the current recording:
 
 - **Click to pause:** click the picture to pause, and click again to play. A double-click switches full
-  screen and leaves playing or paused as it was. It can be turned off on the Settings tab.
+  screen and leaves playing or paused as it was. It can be turned off in Settings, on the **Viewer** card.
 - **Full screen:** double-click the picture to go full screen, and double-click again to leave. In full
   screen the controls float over the bottom of the picture and disappear after 2 seconds without mouse
   movement. Move the mouse to bring them back. They stay up while the mouse is over them.
@@ -490,6 +512,14 @@ and works like a DVR for the current recording:
   recordings in it haven't been checked yet, **Check N recordings** checks them, newest first. The choice
   stays until you change it or restart the app; **This recording** goes back to the current recording.
   A file played from the list that's older than the period shows on its own timeline.
+- **Marks:** hover over a mark for a card with a picture of what was found, what it was and when. The mark
+  under the mouse grows, so it's easy to pick out among its neighbours, and the card follows as you move
+  along the timeline. Where marks overlap, the card says how many more are there (a shorter period spreads
+  them out). The picture can be turned off: untick **Show a picture when hovering over a mark** at the bottom
+  of the activity period menu, or in a mark's right-click menu.
+- **Filter:** the button next to the activity period (**All** at first) shows only **People**, **Vehicles**
+  or **Animals**, or any two, on the timeline, in the Activity list and for ‹ / ›. The summary says how many
+  are hidden. **Show all** brings everything back. The choice is kept.
 - **Pause** freezes the live picture. **Play** then carries on from that moment out of the recording, so
   nothing is missed. **Live** jumps back to the live stream.
 - **Back and forward buttons:** each jumps 10 seconds by default. Right-click either one to choose another
@@ -550,7 +580,7 @@ and works like a DVR for the current recording:
 ## How it behaves
 
 - **No re-encoding.** Video is copied exactly as the camera sends it, so CPU use is very low. The exception
-  is when the date/time or text overlay is added to recordings (see the Overlay tab).
+  is when the date/time or text overlay is added to recordings (see [Overlay](#overlay-date-time-and-text-on-the-video)).
 - **No gaps between files.** A new file starts on the next keyframe after the interval, so each file can be
   a second or two longer than the length you set.
 - **Recording is independent of the preview.** It uses its own connection to the camera and keeps running if

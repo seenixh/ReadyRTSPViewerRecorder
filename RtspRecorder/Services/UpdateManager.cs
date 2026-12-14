@@ -292,7 +292,7 @@ internal sealed class UpdateManager
                 _settings.UpdateAnnounced = found.VersionText;
                 Save();
                 _host.Notify($"Version {found.VersionText} is available",
-                    "What's new, and Download and install, are on the Settings tab under Updates.");
+                    "What's new, and Download and install, are in Settings, under Updates.");
             }
         }
         if (ok) RunTestAction();

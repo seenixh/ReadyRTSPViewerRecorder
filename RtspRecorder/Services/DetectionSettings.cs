@@ -2,7 +2,7 @@ using RtspRecorder.Services.Detection;
 
 namespace RtspRecorder.Services;
 
-/// <summary>Settings for finding people and vehicles (the Detection tab).</summary>
+/// <summary>Settings for finding people and vehicles (the Detection card).</summary>
 public sealed class DetectionSettings
 {
     /// <summary>Look for people and vehicles while recording.</summary>

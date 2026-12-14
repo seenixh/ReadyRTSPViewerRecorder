@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace RtspRecorder.Services.Web;
 
-/// <summary>Watching and controlling the app from a web browser (the Settings tab's "Web access").</summary>
+/// <summary>Watching and controlling the app from a web browser (the "Web access" settings card).</summary>
 public sealed class WebAccessSettings
 {
     public const int DefaultPort = 8080;

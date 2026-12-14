@@ -6,7 +6,7 @@ using RtspRecorder.Services;
 
 namespace RtspRecorder;
 
-// Updates (Settings tab > Updates; the work is done by Services\UpdateManager.cs). A new version goes in by itself at a
+// Updates (Settings > Updates; the work is done by Services\UpdateManager.cs). A new version goes in by itself at a
 // quiet moment: the app closes, its installer puts the new version in with no windows and starts it again, and it
 // carries on with what it was doing, recording included (UpdateResume). It also goes in when the app is exited.
 public partial class MainWindow : IUpdateHost
@@ -54,8 +54,7 @@ public partial class MainWindow : IUpdateHost
         else if (resume.Manual)
         {
             // Download and install: back on the Updates card
-            Tabs.SelectedItem = AdvancedTab;
-            Dispatcher.InvokeAsync(() => UpdatesCardView.BringIntoView(), DispatcherPriority.Loaded);
+            ShowSettingsCard(UpdatesCardView);
         }
     }
 
@@ -139,14 +138,13 @@ public partial class MainWindow : IUpdateHost
 
     void IUpdateHost.ExitForTest() => ExitFromTray();
 
-    /// <summary>For tests: draws the Updates card to a picture, as it is on the Settings tab.</summary>
+    /// <summary>For tests: draws the Updates card to a picture, as it is on the Settings page.</summary>
     void IUpdateHost.RenderUpdatesCard(string file)
     {
         if (_hiddenToTray) ShowFromTray();
-        Tabs.SelectedItem = AdvancedTab;
+        ShowSettingsCard(UpdatesCardView);
         Dispatcher.InvokeAsync(() =>
         {
-            UpdatesCardView.BringIntoView();
             Dispatcher.InvokeAsync(() =>
             {
                 try

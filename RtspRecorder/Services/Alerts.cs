@@ -7,7 +7,7 @@ using RtspRecorder.Services.Detection;
 
 namespace RtspRecorder.Services;
 
-/// <summary>Alerts when something is found while recording (the Detection tab, Alerts).</summary>
+/// <summary>Alerts when something is found while recording (Settings, Alerts).</summary>
 public sealed class AlertSettings
 {
     public const string DefaultServer = "https://ntfy.sh";

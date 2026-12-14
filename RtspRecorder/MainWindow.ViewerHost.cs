@@ -67,7 +67,7 @@ public partial class MainWindow : IViewerHost
     (string Location, FromType Type) IViewerHost.MediaFor(RecordingFile file) => (file.Path, FromType.FromPath);
     string IViewerHost.FfmpegInput(RecordingFile file) => file.Path;
     string? IViewerHost.FfmpegPath => FfmpegPath;
-    string IViewerHost.FfmpegHint => "(see the Settings tab)";
+    string IViewerHost.FfmpegHint => "(see Settings, Recording)";
     DateTime IViewerHost.ClockStart(RecordingFile file) => RecordingFile.TimeFromName(file.FileName) ?? file.Started;
 
     TimeSpan? IViewerHost.ActivityRange
@@ -92,7 +92,7 @@ public partial class MainWindow : IViewerHost
 
     async Task<(string? Path, string? Error)> IViewerHost.SaveClipAsync(DateTime from, DateTime to, CancellationToken ct)
     {
-        if (FfmpegPath is not { } ffmpeg) return (null, "Saving a clip needs FFmpeg (see the Settings tab).");
+        if (FfmpegPath is not { } ffmpeg) return (null, "Saving a clip needs FFmpeg (see Settings, Recording).");
         var parts = ClipMaker.PartsFor(ClipSources(), from, to);
         if (parts.Count == 0) return (null, "Nothing was recorded then.");
         var path = ClipMaker.FreePath(ClipFolder, ClipMaker.FileName(FilePrefix, from));

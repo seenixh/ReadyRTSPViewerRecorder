@@ -1,0 +1,9 @@
+<Window x:Class="RtspRecorder.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings — Ready RTSP Viewer/Recorder"
+        Icon="Assets/app.ico"
+        Width="1000" Height="780" MinWidth="440" MinHeight="420">
+    <!-- Holds the main window's Settings page while it's popped out (MainWindow.SettingsPage.cs) -->
+    <Border x:Name="Host" Margin="16,12,16,16" />
+</Window>

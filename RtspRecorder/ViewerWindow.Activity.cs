@@ -9,13 +9,15 @@ using RtspRecorder.Services;
 
 namespace RtspRecorder;
 
-// The Activity list (what was found, with pictures), saving clips, and opening at a moment (from an alert).
+// The Activity list (what was found, with pictures), the pictures on the timeline's marks, saving clips, and opening
+// at a moment (from an alert).
 public partial class ViewerWindow
 {
     private const int MostPicturesKept = 600;
 
     private readonly ObservableCollection<ActivityItem> _activity = [];
     private readonly Dictionary<string, ImageSource?> _pictures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Task<ImageSource?>> _picturesComing = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _picturesStop = new();
     private DateTime? _clipStart;
     private DateTime? _pendingWatch;
@@ -26,6 +28,8 @@ public partial class ViewerWindow
     {
         ActivityListBox.ItemsSource = _activity;
         Marks.MarkRightClicked += ShowMarkMenu;
+        Marks.PictureFor = PictureOfAsync;
+        Marks.ShowPictures = _host.Settings.ViewerHoverPictures;
         Closed += (_, _) => _picturesStop.Cancel();
     }
 
@@ -73,7 +77,9 @@ public partial class ViewerWindow
                 if (key == selected) ActivityListBox.SelectedItem = item;
             }
         }
-        NoActivityText.Text = DetectionSummaryText.Text.Length > 0 && _activity.Count == 0
+        NoActivityText.Text = _filterHides && _activity.Count == 0
+            ? DetectionSummaryText.Text + ". To see them, change the filter (the button above the timeline)."
+            : DetectionSummaryText.Text.Length > 0 && _activity.Count == 0
             ? DetectionSummaryText.Text + "."
             : _range == null
                 ? "Nothing found in this recording. To see more, show a longer period (the button above the timeline)."
@@ -91,45 +97,88 @@ public partial class ViewerWindow
     {
         if (item.PictureAsked) return;
         item.PictureAsked = true;
-        if (_pictures.TryGetValue(item.Key, out var known))
-        {
-            item.Picture = known;
-            item.PictureNote = known == null ? "No picture" : "";
-            return;
-        }
-        if (item.Mark.File is not { } file || item.Mark.Event is not { } found) return;
-
-        item.PictureNote = "…";
-        ImageSource? picture = null;
+        if (item.Mark.File is not { } file || item.Mark.Event is null) return;
+        if (!_pictures.ContainsKey(item.Key)) item.PictureNote = "…";
+        ImageSource? picture;
         try
         {
-            var jpeg = await _host.PictureAsync(file, found, _picturesStop.Token);
-            if (jpeg != null)
-            {
-                var image = new BitmapImage();
-                image.BeginInit();
-                image.CacheOption = BitmapCacheOption.OnLoad;
-                image.DecodePixelWidth = 256;
-                image.StreamSource = new MemoryStream(jpeg);
-                image.EndInit();
-                image.Freeze();
-                picture = image;
-            }
+            picture = await PictureOfAsync(item.Mark);
         }
         catch (OperationCanceledException)
         {
             return;
         }
-        catch (Exception ex)
-        {
-            _host.Log("Viewer: couldn't get a picture for the Activity list: " + ex.Message);
-        }
-        if (_pictures.Count >= MostPicturesKept) _pictures.Clear();
         // A recording still being written may not have that moment on disk yet: asked again later.
-        if (picture != null || !file.IsActive) _pictures[item.Key] = picture;
-        else item.PictureAsked = false;
+        if (picture == null && file.IsActive) item.PictureAsked = false;
         item.Picture = picture;
         item.PictureNote = picture == null ? "No picture" : "";
+    }
+
+    /// <summary>
+    /// The picture of a mark's find, for the Activity list and the timeline's hover card: made (or fetched from the
+    /// recording PC) once, then kept. Null if there's none, or not yet for the recording being made.
+    /// </summary>
+    private Task<ImageSource?> PictureOfAsync(TimelineMark mark)
+    {
+        var key = ActivityItem.Make(mark);
+        if (_pictures.TryGetValue(key, out var known)) return Task.FromResult(known);
+        if (_picturesComing.TryGetValue(key, out var coming)) return coming;
+        var task = MakePictureAsync(key, mark);
+        if (!task.IsCompleted) _picturesComing[key] = task;
+        return task;
+    }
+
+    private async Task<ImageSource?> MakePictureAsync(string key, TimelineMark mark)
+    {
+        try
+        {
+            if (mark.File is not { } file || mark.Event is not { } found) return null;
+            ImageSource? picture = null;
+            try
+            {
+                var jpeg = await _host.PictureAsync(file, found, _picturesStop.Token);
+                if (jpeg != null)
+                {
+                    var image = new BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad;
+                    image.DecodePixelWidth = 256;
+                    image.StreamSource = new MemoryStream(jpeg);
+                    image.EndInit();
+                    image.Freeze();
+                    picture = image;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _host.Log("Viewer: couldn't get a picture of what was found: " + ex.Message);
+            }
+            if (_pictures.Count >= MostPicturesKept) _pictures.Clear();
+            // A recording still being written may not have that moment on disk yet: asked again next time.
+            if (picture != null || !file.IsActive) _pictures[key] = picture;
+            return picture;
+        }
+        finally
+        {
+            _picturesComing.Remove(key);
+        }
+    }
+
+    /// <summary>The viewer's option: a picture in the card when hovering over a mark (in the mark and period menus).</summary>
+    private MenuItem HoverPicturesItem()
+    {
+        var item = new MenuItem
+        {
+            Header = "Show a picture when hovering over a mark", IsCheckable = true,
+            IsChecked = _host.Settings.ViewerHoverPictures,
+        };
+        item.Click += (_, _) =>
+        {
+            _host.Settings.ViewerHoverPictures = item.IsChecked;
+            Marks.ShowPictures = item.IsChecked;
+            _host.Settings.Save();
+        };
+        return item;
     }
 
     private ActivityItem? ActivityItemAt(object source) =>
@@ -170,6 +219,8 @@ public partial class ViewerWindow
         clip.Click += (_, _) => ClipOf(mark);
         menu.Items.Add(watch);
         menu.Items.Add(clip);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(HoverPicturesItem());
         menu.Opened += Menu_Opened;
         menu.Closed += Menu_Closed;
         menu.PlacementTarget = Marks;

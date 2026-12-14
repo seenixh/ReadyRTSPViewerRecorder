@@ -112,7 +112,7 @@ public abstract class OverlayItem : ObservableSettings
     [JsonIgnore] public double EffectiveX => _x ?? DefaultX(Position);
     [JsonIgnore] public double EffectiveY => _y ?? DefaultY(Position);
 
-    /// <summary>The sliders on the Overlay tab, in percent.</summary>
+    /// <summary>The sliders on the Overlay card, in percent.</summary>
     [JsonIgnore] public double XPercent { get => Math.Round(EffectiveX * 100, 2); set => X = value / 100; }
     [JsonIgnore] public double YPercent { get => Math.Round(EffectiveY * 100, 2); set => Y = value / 100; }
     [JsonIgnore] public string XText => $"{EffectiveX * 100:0.0} %";
@@ -173,7 +173,7 @@ public abstract class OverlayItem : ObservableSettings
         set { if (Set(ref _outlineWidth, Math.Clamp(value, 0, 10))) OnPropertyChanged(nameof(OutlineText)); }
     }
 
-    /// <summary>The position list on the Overlay tab. Choosing a position there also undoes any fine-tuning.</summary>
+    /// <summary>The position list on the Overlay card. Choosing a position there also undoes any fine-tuning.</summary>
     [JsonIgnore]
     public int PositionIndex
     {

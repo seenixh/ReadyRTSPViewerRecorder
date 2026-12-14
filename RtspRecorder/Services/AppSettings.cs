@@ -85,6 +85,14 @@ public sealed class AppSettings
     /// <summary>Seconds kept before and after each.</summary>
     public int KeepActivityPadding { get; set; } = 15;
 
+    // --- Main window ---
+    /// <summary>The width of the panel beside the video (set with the grab bar between them).</summary>
+    public double SidePanelWidth { get; set; } = DefaultSidePanelWidth;
+    public const double DefaultSidePanelWidth = 370;
+    /// <summary>The Settings page is in a window of its own (opened again with the app), and where that window was.</summary>
+    public bool SettingsInOwnWindow { get; set; }
+    public WindowPlace? SettingsWindowPlace { get; set; }
+
     // --- Viewer window ---
     /// <summary>0–125 %, like VLC (above 100 % amplifies).</summary>
     public int ViewerVolume { get; set; } = 80;
@@ -95,6 +103,12 @@ public sealed class AppSettings
     public bool ViewerFilesOpen { get; set; }
     /// <summary>A click on the viewer's picture pauses and plays (a double-click still switches full screen).</summary>
     public bool ViewerClickToPause { get; set; } = true;
+    /// <summary>Hovering over a mark on the viewer's timeline shows a picture of what was found (set in the viewer).</summary>
+    public bool ViewerHoverPictures { get; set; } = true;
+    /// <summary>What the viewer's timeline and Activity list show, of what's marked (its filter).</summary>
+    public bool ViewerShowPeople { get; set; } = true;
+    public bool ViewerShowVehicles { get; set; } = true;
+    public bool ViewerShowAnimals { get; set; } = true;
 
     // --- Date/time and text drawn on the video ---
     public OverlaySettings Overlay { get; set; } = new();
@@ -169,6 +183,8 @@ public sealed class AppSettings
                 settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
                 settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);
                 settings.ViewerVolume = Math.Clamp(settings.ViewerVolume, 0, 125);
+                settings.SidePanelWidth = double.IsFinite(settings.SidePanelWidth)
+                    ? Math.Clamp(settings.SidePanelWidth, 340, 4000) : DefaultSidePanelWidth;
                 return settings;
             }
         }
@@ -221,6 +237,16 @@ public sealed class AppSettings
 }
 
 /// <summary>The viewer app's connection to a PC running the full app (its web page), with the password encrypted.</summary>
+/// <summary>Where a window was on the screen, and whether it was maximized.</summary>
+public sealed class WindowPlace
+{
+    public double Left { get; set; }
+    public double Top { get; set; }
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public bool Maximized { get; set; }
+}
+
 public sealed class RemoteViewerSettings
 {
     /// <summary>"192.168.1.20:8080", "my-pc:8080" or a full http:// address.</summary>

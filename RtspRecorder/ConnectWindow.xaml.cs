@@ -57,7 +57,7 @@ public partial class ConnectWindow : Window
         }
         if (PasswordBox.Password.Length == 0)
         {
-            ShowError("Type the web page's password (set on the recording PC, Settings tab, Web access).");
+            ShowError("Type the web page's password (set on the recording PC, Settings, Web access).");
             PasswordBox.Focus();
             return;
         }
@@ -134,7 +134,7 @@ public partial class ConnectWindow : Window
         if (found.Count == 0)
         {
             FindStatusText.Text = $"None found on port {port}. On the recording PC, check that the web page is on " +
-                                  "(Settings tab, Web access) and that its network is set to Private; or type its address.";
+                                  "(Settings, Web access) and that its network is set to Private; or type its address.";
             return;
         }
         FindStatusText.Text = found.Count == 1 ? "Found one. Click it to use it:" : $"Found {found.Count}. Click the one to watch:";

@@ -1,6 +1,10 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using RtspRecorder.Services.Detection;
 using Brush = System.Windows.Media.Brush;
 using Color = System.Windows.Media.Color;
@@ -17,8 +21,9 @@ public sealed record TimelineMark(DetectionCategory Category, double From, doubl
     RecordingFile? File = null, DetectedEvent? Event = null);
 
 /// <summary>
-/// Coloured bars above the viewer's timeline where people, vehicles or animals were seen moving. Hover for what
-/// and when; click to jump there. <see cref="TrackLeft"/> / <see cref="TrackWidth"/> line it up with the slider's track.
+/// Coloured bars above the viewer's timeline where people, vehicles or animals were seen moving. Hover for a picture
+/// of what was found, what and when; click to jump there. <see cref="TrackLeft"/> / <see cref="TrackWidth"/> line it
+/// up with the slider's track.
 /// </summary>
 public sealed class TimelineMarks : FrameworkElement
 {
@@ -26,15 +31,51 @@ public sealed class TimelineMarks : FrameworkElement
     public static readonly Brush VehicleBrush = Frozen(Color.FromRgb(0x3A, 0x96, 0xDD));
     public static readonly Brush AnimalBrush = Frozen(Color.FromRgb(0xC2, 0x39, 0xB3));
 
+    /// <summary>The size of the picture in the hover card: the lists' pictures, which have the video's shape.</summary>
+    private const double PictureWidth = 240, PictureHeight = 135;
+
     private IReadOnlyList<TimelineMark> _marks = [];
     private TimelineMark? _hover;
+    private int _hoverOthers;
+
+    // The hover card, opened here rather than by WPF's tooltips: those only look for a tooltip when the mouse comes
+    // onto the strip, not as it goes from mark to mark along it. Above the mark, so the timeline stays in sight.
+    private readonly ToolTip _card = new() { Padding = new Thickness(8), Placement = PlacementMode.Top };
+    private readonly DispatcherTimer _cardWait = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private DateTime _cardClosed = DateTime.MinValue;
 
     public TimelineMarks()
     {
         Height = 8;
         Cursor = Cursors.Hand;
-        System.Windows.Controls.ToolTipService.SetInitialShowDelay(this, 150);
+        _card.PlacementTarget = this;
+        _card.SizeChanged += (_, _) => CentreCard();
+        _cardWait.Tick += (_, _) =>
+        {
+            _cardWait.Stop();
+            OpenCard();
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) CloseCard();
+        };
     }
+
+    /// <summary>Gets the picture of a mark's find (null if there's none). Without it, the card has no picture.</summary>
+    public Func<TimelineMark, Task<ImageSource?>>? PictureFor { get; set; }
+
+    /// <summary>The hover card shows the picture of what was found (the viewer's option).</summary>
+    public bool ShowPictures { get; set; } = true;
+
+    /// <summary>How far the mark under the mouse has grown (0 to 1): it grows quickly when the mouse comes onto it.</summary>
+    private static readonly DependencyProperty HoverGrowProperty = DependencyProperty.Register(nameof(HoverGrow), typeof(double),
+        typeof(TimelineMarks), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    private double HoverGrow => (double)GetValue(HoverGrowProperty);
+
+    /// <summary>How much bigger the mark under the mouse gets: wider (at least <see cref="HoverMinWidth"/>), and taller
+    /// by this much above and below the strip.</summary>
+    private const double HoverTaller = 3, HoverWider = 3, HoverMinWidth = 12;
 
     /// <summary>A mark was clicked.</summary>
     public event Action<TimelineMark>? MarkClicked;
@@ -67,6 +108,12 @@ public sealed class TimelineMarks : FrameworkElement
         {
             if (Same(_marks, value)) return;
             _marks = value;
+            if (_hover != null)
+            {
+                // The mark under the mouse may have gone (or moved): its card closes, and the next move opens the new one.
+                _hover = null;
+                CloseCard();
+            }
             InvalidateVisual();
         }
     }
@@ -93,8 +140,6 @@ public sealed class TimelineMarks : FrameworkElement
         return $"{What(m)}, {day}{m.Start:HH:mm:ss}–{m.End:HH:mm:ss}.";
     }
 
-    public static string Describe(TimelineMark m) => Summary(m) + " Click to watch, right-click to save it as a clip.";
-
     protected override void OnRender(DrawingContext dc)
     {
         // Transparent background so the whole strip shows tooltips and takes clicks.
@@ -106,11 +151,30 @@ public sealed class TimelineMarks : FrameworkElement
             double x1 = TrackLeft + Math.Clamp(Math.Max(span.From, span.To), 0, 1) * width;
             dc.DrawRectangle(SpanBrush, SpanPen, new Rect(x0, 0, Math.Max(2, x1 - x0), ActualHeight));
         }
+        TimelineMark? hover = null;
         foreach (var mark in _marks)
         {
-            var r = RectOf(mark);
-            dc.DrawRoundedRectangle(BrushFor(mark.Category), ReferenceEquals(mark, _hover) ? HoverPen : null, r, 2, 2);
+            if (ReferenceEquals(mark, _hover)) hover = mark; // drawn last, on top of its neighbours
+            else dc.DrawRoundedRectangle(BrushFor(mark.Category), null, RectOf(mark), 2, 2);
         }
+        if (hover != null)
+        {
+            // Bigger, so it stands out from the marks around it (over the gap above the strip and the slider's edge)
+            var r = RectOf(hover);
+            double grow = HoverGrow;
+            double width = r.Width + (Math.Max(r.Width + 2 * HoverWider, HoverMinWidth) - r.Width) * grow;
+            double height = r.Height + 2 * HoverTaller * grow;
+            var big = new Rect(r.Left + (r.Width - width) / 2, r.Top - HoverTaller * grow, width, height);
+            dc.DrawRoundedRectangle(BrushFor(hover.Category), HoverPen, big, 2 + grow, 2 + grow);
+        }
+    }
+
+    private void StartGrowing()
+    {
+        BeginAnimation(HoverGrowProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120))
+        {
+            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+        });
     }
 
     private static readonly System.Windows.Media.Pen HoverPen = FrozenPen();
@@ -131,15 +195,20 @@ public sealed class TimelineMarks : FrameworkElement
         return new Rect(x0, 1, x1 - x0, Math.Max(2, ActualHeight - 2));
     }
 
-    private TimelineMark? MarkAt(Point p)
+    private TimelineMark? MarkAt(Point p) => MarksAt(p).Nearest;
+
+    /// <summary>The mark nearest the mouse, and how many others are under it too.</summary>
+    private (TimelineMark? Nearest, int Others) MarksAt(Point p)
     {
         TimelineMark? best = null;
         double bestDistance = double.MaxValue;
+        int found = 0;
         foreach (var mark in _marks)
         {
             var r = RectOf(mark);
             r.Inflate(3, 4);
             if (!r.Contains(p)) continue;
+            found++;
             double d = Math.Abs(p.X - (r.Left + r.Width / 2));
             if (d < bestDistance)
             {
@@ -147,24 +216,123 @@ public sealed class TimelineMarks : FrameworkElement
                 best = mark;
             }
         }
-        return best;
+        return (best, Math.Max(0, found - 1));
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        var mark = MarkAt(e.GetPosition(this));
+        var (mark, others) = MarksAt(e.GetPosition(this));
         if (ReferenceEquals(mark, _hover)) return;
         _hover = mark;
-        ToolTip = mark != null ? Describe(mark) : null;
+        _hoverOthers = others;
         Cursor = mark != null ? Cursors.Hand : null;
         InvalidateVisual();
+        if (mark == null)
+        {
+            CloseCard();
+            return;
+        }
+        StartGrowing();
+        // Straight away when going from mark to mark (or across the gap between two); after a moment the first time
+        if (_card.IsOpen || DateTime.UtcNow - _cardClosed < TimeSpan.FromMilliseconds(400)) OpenCard();
+        else _cardWait.Start();
+    }
+
+    private void OpenCard()
+    {
+        if (_hover is not { } mark || !IsVisible || Mouse.LeftButton == MouseButtonState.Pressed
+            || Mouse.RightButton == MouseButtonState.Pressed) return;
+        _card.Content = CardFor(mark, _hoverOthers);
+        _card.PlacementRectangle = RectOf(mark);
+        _card.VerticalOffset = -6;
+        CentreCard();
+        _card.IsOpen = true;
+    }
+
+    /// <summary>Centred over the mark (the popup keeps it on the screen).</summary>
+    private void CentreCard()
+    {
+        double width = _card.ActualWidth > 0 ? _card.ActualWidth : PictureWidth + 18;
+        _card.HorizontalOffset = (_card.PlacementRectangle.Width - width) / 2;
+    }
+
+    private void CloseCard()
+    {
+        _cardWait.Stop();
+        if (!_card.IsOpen) return;
+        _card.IsOpen = false;
+        _cardClosed = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// The hover card: the picture of what was found (if there is one, and pictures are on), what and when, and how
+    /// many other marks are at the same spot. The picture comes in when it's ready (made once, then kept).
+    /// </summary>
+    private FrameworkElement CardFor(TimelineMark mark, int others)
+    {
+        var card = new StackPanel { Width = PictureWidth };
+        if (ShowPictures && PictureFor != null && mark.File != null && mark.Event != null)
+        {
+            var image = new Image { Stretch = Stretch.UniformToFill };
+            var waiting = new TextBlock
+            {
+                Text = "…", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            waiting.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            var frame = new Border
+            {
+                Width = PictureWidth, Height = PictureHeight, CornerRadius = new CornerRadius(4), ClipToBounds = true,
+                Margin = new Thickness(0, 0, 0, 8), Child = new Grid { Children = { waiting, image } },
+            };
+            frame.SetResourceReference(Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
+            card.Children.Add(frame);
+            _ = ShowPictureAsync(mark, image, frame);
+        }
+        card.Children.Add(new TextBlock { Text = Summary(mark), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold });
+        var how = new TextBlock
+        {
+            Text = "Click to watch, right-click to save it as a clip.", TextWrapping = TextWrapping.Wrap, FontSize = 12,
+            Margin = new Thickness(0, 2, 0, 0),
+        };
+        how.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        card.Children.Add(how);
+        if (others > 0)
+        {
+            var more = new TextBlock
+            {
+                Text = $"And {others} more here. A shorter period (the button above) spreads them out.",
+                TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
+            };
+            more.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+            card.Children.Add(more);
+        }
+        return card;
+    }
+
+    private async Task ShowPictureAsync(TimelineMark mark, Image image, FrameworkElement frame)
+    {
+        ImageSource? picture = null;
+        try
+        {
+            picture = await PictureFor!(mark);
+        }
+        catch (Exception)
+        {
+            // (The viewer logs why.) Shown without a picture.
+        }
+        if (picture != null) image.Source = picture;
+        else frame.Visibility = Visibility.Collapsed; // none (or not on disk yet, for the recording being made)
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         _hover = null;
+        CloseCard();
         InvalidateVisual();
     }
+
+    // Out of the way of the click (it jumps there) and of the right-click menu
+    protected override void OnMouseDown(MouseButtonEventArgs e) => CloseCard();
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {

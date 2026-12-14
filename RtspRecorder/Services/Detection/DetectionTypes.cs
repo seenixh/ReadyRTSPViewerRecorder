@@ -56,7 +56,7 @@ public sealed record DetectedEvent
     public double? BestAt { get; set; }
 }
 
-/// <summary>Detection settings (from the Detection tab).</summary>
+/// <summary>Detection settings (from the Detection card).</summary>
 public sealed record DetectionOptions
 {
     public bool People { get; init; } = true;

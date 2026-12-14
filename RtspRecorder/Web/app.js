@@ -24,7 +24,9 @@
     period: localStorage.getItem('rrvr.period') || '1440',
     view: null,
     files: [],
-    marks: [],
+    allMarks: [],             // everything found in the period
+    marks: [],                // what the kinds filter shows
+    hidden: new Set(JSON.parse(localStorage.getItem('rrvr.hidden') || '[]')), // kinds left out
     mode: 'live',             // 'live' or 'play'
     source: null,             // the stream being shown
     file: null,               // the recording being played
@@ -159,7 +161,7 @@
     $('loginError').textContent = error;
     $('loginNote').textContent = hasPassword
       ? 'Type the web access password set on the PC.'
-      : 'Set a web access password on the PC first (Settings tab).';
+      : 'Set a web access password on the PC first (Settings, Web access).';
     $('password').focus();
   }
 
@@ -359,16 +361,17 @@
     try {
       const data = await api(`/api/recordings?${query}`);
       S.files = data.files;
-      S.marks = [];
+      S.allMarks = [];
       for (const f of S.files) {
         for (const e of f.events) {
-          S.marks.push({
+          S.allMarks.push({
             c: e.c, n: e.n, file: f, start: f.start + e.s * 1000, end: f.start + Math.max(e.e, e.s + 0.5) * 1000,
             t: e.t ?? e.s, b: e.b || null,
           });
         }
       }
-      S.marks.sort((a, b) => a.start - b.start);
+      S.allMarks.sort((a, b) => a.start - b.start);
+      S.marks = S.allMarks.filter((m) => !S.hidden.has(m.c));
       if (range) {
         S.view = range;
       } else {
@@ -380,9 +383,7 @@
       if (S.file) S.file = S.files.find((f) => f.name === S.file.name) || S.file;
       renderActivity();
       renderRecordings();
-      const marks = S.marks.length;
-      $('periodSummary').textContent =
-        `${S.files.length} recording${S.files.length === 1 ? '' : 's'} · ${marks} mark${marks === 1 ? '' : 's'}`;
+      showPeriodSummary();
       drawTimeline();
     } catch (e) {
       if (e.status !== 401) toast(e.message, true);
@@ -390,6 +391,30 @@
     if (!S.signedIn) return;
     // Moving periods: look again now and then (new files, new marks); changes on the PC also reload at once.
     if (!range || range.span) scheduleRecordings(15000);
+  }
+
+  function showPeriodSummary() {
+    const marks = S.marks.length, hidden = S.allMarks.length - marks;
+    $('periodSummary').textContent =
+      `${S.files.length} recording${S.files.length === 1 ? '' : 's'} · ${marks} mark${marks === 1 ? '' : 's'}` +
+      (hidden ? ` (${hidden} hidden)` : '');
+  }
+
+  /** The kinds filter (the People / Vehicles / Animals buttons over the Activity list); kept on this device. */
+  function showKinds() {
+    for (const b of document.querySelectorAll('.legend .kind')) b.setAttribute('aria-pressed', String(!S.hidden.has(b.dataset.kind)));
+  }
+
+  function toggleKind(kind) {
+    if (S.hidden.has(kind)) S.hidden.delete(kind);
+    else S.hidden.add(kind);
+    localStorage.setItem('rrvr.hidden', JSON.stringify([...S.hidden]));
+    showKinds();
+    S.marks = S.allMarks.filter((m) => !S.hidden.has(m.c));
+    renderActivity();
+    highlightCurrent();
+    showPeriodSummary();
+    drawTimeline();
   }
 
   function markLabel(m) {
@@ -403,9 +428,12 @@
     S.current = null;
     if (!S.marks.length) {
       const unchecked = S.files.some((f) => !f.active && f.check !== 'checked');
+      const hidden = S.allMarks.length;
       list.append(el('div', 'empty', !S.files.length
         ? 'No recordings in this period.'
-        : unchecked
+        : hidden
+          ? `${hidden} mark${hidden === 1 ? ' is' : 's are'} hidden. Tap a kind above to show it again.`
+          : unchecked
           ? "Nothing found yet. Some recordings in this period haven't been checked (Recordings tab)."
           : 'Nothing found in this period.'));
       return;
@@ -1512,6 +1540,9 @@
   });
 
   // ------------------------------------------------------------------ side panel
+
+  for (const b of document.querySelectorAll('.legend .kind')) b.addEventListener('click', () => toggleKind(b.dataset.kind));
+  showKinds();
 
   for (const b of document.querySelectorAll('.tab')) {
     b.addEventListener('click', () => {

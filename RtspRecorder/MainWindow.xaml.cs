@@ -104,12 +104,13 @@ public partial class MainWindow : Window
 
         FilesList.ItemsSource = _files;
         LoadSettingsIntoUi();
+        SetUpSettingsPage();
 
         // The overlay over the preview is a separate window that LibVLCSharp keeps up whenever the video view is
         // loaded, even while the view is hidden or this window is in the tray; it follows the view from here.
         VideoView.IsVisibleChanged += (_, _) => SyncPreviewOverlayWindow();
 
-        // Overlay tab: bound straight to the settings, saved shortly after each change.
+        // Overlay card: bound straight to the settings, saved shortly after each change.
         _overlaySaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _overlaySaveTimer.Tick += (_, _) =>
         {
@@ -117,7 +118,7 @@ public partial class MainWindow : Window
             _settings.Save();
         };
         TimestampFormatCombo.ItemsSource = TimestampOverlay.FormatExamples(DateTime.Now);
-        OverlayTab.DataContext = _settings.Overlay;
+        OverlayCard.DataContext = _settings.Overlay;
         OverlayEncoderCombo.DataContext = _settings.Overlay;   // in Settings > Performance
         PreviewOverlay.Settings = _settings.Overlay;
         _settings.Overlay.Changed += OnOverlayChanged;
@@ -152,7 +153,7 @@ public partial class MainWindow : Window
         VideoView.MediaPlayer = _player;
         AppLog.DeleteOldLogs(TimeSpan.FromDays(30));
         AppendLog("Ready RTSP Viewer/Recorder started.");
-        _ = Task.Run(() => FontCatalog.Families); // read the installed fonts before the Overlay tab needs them
+        _ = Task.Run(() => FontCatalog.Families); // read the installed fonts before the Overlay card needs them
         UpdateFfmpegStatus();
         LoadExistingFiles();
         UpdateFreeSpace();
@@ -187,6 +188,8 @@ public partial class MainWindow : Window
                 AppendLog("Auto-start skipped: no stream URL has been set.");
             }
         }
+        // The Settings page goes back into its own window if it was in one (once the window shows, not in the tray)
+        Dispatcher.InvokeAsync(RestoreSettingsWindow, DispatcherPriority.ApplicationIdle);
     }
 
     protected override async void OnClosing(CancelEventArgs e)
@@ -219,6 +222,7 @@ public partial class MainWindow : Window
         SaveSettingsFromUi();
         _closing = true;
         _viewer?.Close();
+        CloseSettingsWindowForExit();
         base.OnClosing(e);
     }
 
@@ -395,7 +399,7 @@ public partial class MainWindow : Window
         TryFindResource(key) as Brush ?? System.Windows.SystemColors.ControlTextBrush;
 
     private void ShowError(string message) =>
-        MessageBox.Show(this, message, "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Warning);
+        MessageBox.Show(DialogOwner, message, "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private Task EnqueuePlayer(Action action)
     {
@@ -722,12 +726,11 @@ public partial class MainWindow : Window
         UpdateOverlayHint();
         return null;
 
-        // Shows the problem (on the tab where it can be fixed: 0 = Recording, -1 = Settings), and returns it.
+        // Shows the problem (with the Recording card, where it can be fixed, when there's a tab number), and returns it.
         string Fail(string message, int? tab)
         {
             if (quiet) return message;
-            if (tab == 0) Tabs.SelectedIndex = 0;
-            else if (tab == -1) Tabs.SelectedItem = AdvancedTab;
+            if (tab != null) ShowSettingsCard(RecordingCard);
             ShowError(message);
             return message;
         }
@@ -1136,7 +1139,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var dialog = new CloseUpDialog(picture, _settings.Detection.CloseUp) { Owner = this };
+        var dialog = new CloseUpDialog(picture, _settings.Detection.CloseUp) { Owner = DialogOwner };
         if (dialog.ShowDialog() == true && dialog.Area is { } area) SetCloseUp(area);
     }
 
@@ -1351,7 +1354,7 @@ public partial class MainWindow : Window
         if (file.IsActive)
         {
             if (!_settings.Detection.Enabled)
-                AppendLog("That recording is still being made; turn on detection on the Detection tab to check it as it's recorded.");
+                AppendLog("That recording is still being made; turn on detection (Settings, Detection) to check it as it's recorded.");
             return;
         }
         _detections.Forget(file.Path);
@@ -1414,7 +1417,7 @@ public partial class MainWindow : Window
             Title = "Choose where to save recordings",
             InitialDirectory = Directory.Exists(OutputFolderBox.Text) ? OutputFolderBox.Text : "",
         };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(DialogOwner) == true)
         {
             OutputFolderBox.Text = dialog.FolderName;
             OnOutputFolderChanged();
@@ -1440,7 +1443,7 @@ public partial class MainWindow : Window
             Title = "Find ffmpeg.exe",
             Filter = "ffmpeg.exe|ffmpeg.exe|Programs (*.exe)|*.exe",
         };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(DialogOwner) == true)
         {
             FfmpegPathBox.Text = dialog.FileName;
             UpdateFfmpegStatus();
@@ -1674,6 +1677,11 @@ public partial class MainWindow : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
+        if (HandleSettingsKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
         // Normally the system-wide shortcuts catch these first; this covers the case where another program
         // owns that key combination, so it still works while this window is active.
         if (!HotkeyBox.IsKeyboardFocusWithin && !FullscreenHotkeyBox.IsKeyboardFocusWithin)
@@ -1739,6 +1747,7 @@ public partial class MainWindow : Window
         _hiddenToTray = true;
         if (quiet) _trayTipShown = true;
         Hide();
+        _settingsWindow?.Hide();
         SuspendPreview();
         if (!quiet)
             AppendLog(_recorder != null
@@ -1762,6 +1771,8 @@ public partial class MainWindow : Window
             _hiddenToTray = false;
             Show();
             ResumePreview();
+            if (_settingsWindow != null) _settingsWindow.Show();
+            else RestoreSettingsWindow();
         }
         WindowActivation.BringToFront(this);
     }
@@ -1919,7 +1930,7 @@ public partial class MainWindow : Window
         }
         if (mods == ModifierKeys.None && key == Key.Escape)
         {
-            Tabs.Focus();
+            box.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
             return;
         }
         if ((mods & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == ModifierKeys.None)

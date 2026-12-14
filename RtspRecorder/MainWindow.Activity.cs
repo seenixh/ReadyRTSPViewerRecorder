@@ -183,7 +183,7 @@ public partial class MainWindow
             text = f < LowDisk
                 ? $"The recordings drive is almost full ({Format.Bytes(f)} free). Recording stops when it's full."
                 : $"Only {Format.Bytes(f)} free, less than the {_settings.KeepFreeGb} GB to keep free, and there are no more recordings to delete.";
-            if (!_settings.KeepFreeEnabled) text += " Free some space, or turn on deleting the oldest recordings (Recording tab).";
+            if (!_settings.KeepFreeEnabled) text += " Free some space, or turn on deleting the oldest recordings (Settings, Delete old recordings).";
         }
         _diskLow = text != null;
         DiskWarningText.Text = text ?? "";
@@ -267,7 +267,7 @@ public partial class MainWindow
         }
         else if (!_settings.Detection.Enabled)
         {
-            KeepActivityHint.Text = "Detection is off (Detection tab), so nothing is checked and every recording is kept whole.";
+            KeepActivityHint.Text = "Detection is off (Settings, Detection), so nothing is checked and every recording is kept whole.";
         }
         else
         {
@@ -278,7 +278,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>"people, vehicles or animals": the kinds ticked on the Detection tab.</summary>
+    /// <summary>"people, vehicles or animals": the kinds ticked in Settings, Detection.</summary>
     private string KindsShown()
     {
         var d = _settings.Detection;
@@ -621,7 +621,7 @@ public partial class MainWindow
             return;
         }
 
-        var dialog = new IgnoreAreasDialog(picture, _settings.Detection.IgnoreAreas) { Owner = this };
+        var dialog = new IgnoreAreasDialog(picture, _settings.Detection.IgnoreAreas) { Owner = DialogOwner };
         if (dialog.ShowDialog() == true) SetIgnoreAreas(dialog.Areas);
     }
 
