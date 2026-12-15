@@ -7,6 +7,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using RtspRecorder.Services;
 using RtspRecorder.Services.Detection;
@@ -33,6 +35,9 @@ public partial class ViewerWindow
     private TextBlock? _clipTipTitle;
     private bool _clipTipShown, _clipTipClosed; // (shown: counted in _openPopups; closed: Got it, for this clip)
     private DateTime? _clipStart;
+    // ...and the timeline's handle is red (see SetDialLook)
+    private DialLook _dialLook;
+    private DropShadowEffect? _dialGlow;
     private DateTime? _pendingWatch;
 
     private bool ActivityShown => _filesOpen && ActivityTab.IsChecked == true;
@@ -44,7 +49,8 @@ public partial class ViewerWindow
         Marks.PictureFor = PictureOfAsync;
         Marks.ButtonsFor = CardButtons;
         Marks.ShowPictures = _host.Settings.ViewerHoverPictures;
-        Deactivated += (_, _) => HideClipTip(); // (it floats above other windows: back when this one is)
+        TimelineSlider.PreviewMouseLeftButtonDown += TimelineSlider_PreviewMouseDown;
+        Deactivated += (_, _) => ClipTipWindowDeactivated(); // (it floats above other windows: back when this one is)
         Activated += (_, _) => ShowClipTip();
         LocationChanged += (_, _) => MoveClipTip();
         SizeChanged += (_, _) => MoveClipTip();
@@ -423,12 +429,17 @@ public partial class ViewerWindow
                 return;
             }
             _clipStart = CurrentPosition();
+            ClipButton.Style = (Style)FindResource("EndClipButton");
             ClipLabel.Text = "End clip";
             UpdateClipLabel(ControlsRow.ActualWidth);
             ClipButton.ToolTip = "Press here (or C) where the clip should end. Esc cancels it.";
             ShowStatus($"The clip starts at {_clipStart:HH:mm:ss}. Move to where it should end and press End clip (or C). Esc cancels it.");
             UpdateClipSpan(Timeline());
+            SetDialLook(DialLook.Blinking);
             _clipTipClosed = false;
+            // Pressed while another program has the keyboard (the full-screen controls are on the picture overlay,
+            // which isn't meant to take activation): come forward, so the note shows and Esc and C come here.
+            if (!InUse) WindowActivation.BringToFront(this);
             ShowClipTip();
             return;
         }
@@ -446,6 +457,8 @@ public partial class ViewerWindow
         if (_clipStart == null) return;
         _clipStart = null;
         HideClipTip();
+        SetDialLook(DialLook.Normal);
+        ClipButton.Style = (Style)FindResource("BarButton");
         ClipLabel.Text = "Clip";
         UpdateClipLabel(ControlsRow.ActualWidth);
         ClipButton.ToolTip = "Save part of the recordings as a clip: press here (or C) where it should start, then again where it should end";
@@ -459,7 +472,7 @@ public partial class ViewerWindow
     /// </summary>
     private void ShowClipTip()
     {
-        if (_clipStart is not { } start || _clipTipClosed || _host.Settings.ViewerClipTipOff || !IsActive || !ClipButton.IsVisible)
+        if (_clipStart is not { } start || _clipTipClosed || _host.Settings.ViewerClipTipOff || !InUse || !ClipButton.IsVisible)
             return;
         _clipTip ??= MakeClipTip();
         _clipTipTitle!.Text = $"The clip starts at {start:HH:mm:ss}";
@@ -470,7 +483,22 @@ public partial class ViewerWindow
         }
         _clipTip.IsOpen = true;
         MoveClipTip();
+        // (again once End clip has its new size: it's wider than Clip)
+        Dispatcher.BeginInvoke(MoveClipTip, System.Windows.Threading.DispatcherPriority.Loaded);
     }
+
+    /// <summary>
+    /// This window is the one in use: it's active, or its picture overlay is. In full screen the controls are on the
+    /// overlay, and clicking them makes it the active window (the note didn't show when Clip was clicked there).
+    /// </summary>
+    private bool InUse => IsActive || _overlayWindow is { IsActive: true };
+
+    /// <summary>
+    /// This window or its overlay lost activation: the note goes, unless it only moved from one to the other (looked
+    /// at once both have had their say).
+    /// </summary>
+    private void ClipTipWindowDeactivated() =>
+        Dispatcher.BeginInvoke(() => { if (!InUse) HideClipTip(); }, System.Windows.Threading.DispatcherPriority.Input);
 
     private void HideClipTip()
     {
@@ -555,6 +583,53 @@ public partial class ViewerWindow
             Child = box, PlacementTarget = Marks, Placement = PlacementMode.Top, VerticalOffset = -10,
             AllowsTransparency = true, StaysOpen = true, PopupAnimation = PopupAnimation.Fade,
         };
+    }
+
+    private enum DialLook { Normal, Blinking, Held }
+
+    /// <summary>
+    /// While a clip is being marked, the timeline's round handle is red: glowing on and off until it's grabbed (so
+    /// it's clear what to drag), then steady. Normal again once the clip is ended or cancelled.
+    /// </summary>
+    private void SetDialLook(DialLook look)
+    {
+        _dialLook = look;
+        TimelineSlider.ApplyTemplate();
+        if (TimelineSlider.Template?.FindName("PART_Track", TimelineSlider) is not Track { Thumb: { } thumb }) return;
+        if (look == DialLook.Normal)
+        {
+            _dialGlow?.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+            thumb.ClearValue(Control.BackgroundProperty);
+            thumb.ClearValue(Control.BorderBrushProperty);
+            thumb.ClearValue(EffectProperty);
+            return;
+        }
+        var red = (SolidColorBrush)FindResource("RecRedBrush");
+        thumb.Background = red; // (the dot in the middle)
+        thumb.BorderBrush = red; // (the ring's edge)
+        _dialGlow ??= new DropShadowEffect { Color = red.Color, ShadowDepth = 0, BlurRadius = 18 };
+        thumb.Effect = _dialGlow;
+        if (look == DialLook.Blinking)
+        {
+            var pulse = new DoubleAnimation(0.1, 1, TimeSpan.FromSeconds(0.6))
+            {
+                AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+            };
+            System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(pulse, 30); // (light on the video overlay)
+            _dialGlow.BeginAnimation(DropShadowEffect.OpacityProperty, pulse);
+        }
+        else
+        {
+            _dialGlow.BeginAnimation(DropShadowEffect.OpacityProperty, null);
+            _dialGlow.Opacity = 0.6;
+        }
+    }
+
+    /// <summary>The timeline was pressed (its handle grabbed, or clicked along) while a clip is being marked.</summary>
+    private void TimelineSlider_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_clipStart != null && _dialLook == DialLook.Blinking) SetDialLook(DialLook.Held);
     }
 
     /// <summary>In a narrow window only the icon shows, except "End clip" (it's how you finish one).</summary>

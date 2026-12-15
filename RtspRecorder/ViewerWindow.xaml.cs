@@ -1383,6 +1383,7 @@ public partial class ViewerWindow : Window
         bool open = FilesToggle.IsChecked == true;
         if (open == _filesOpen) return;
         _filesOpen = open;
+        if (open) ActivityTab.IsChecked = true; // (it opens on Activity each time; Recordings is the second tab)
         if (open && IsLoaded) _host.RefreshFolderFiles();
         UpdateFilesPanel();
         if (open && _replayFile != null) SelectInList(_replayFile);
@@ -2171,6 +2172,9 @@ public partial class ViewerWindow : Window
         if (overlay == null || ReferenceEquals(overlay, this) || ReferenceEquals(overlay, _overlayWindow)) return;
         _overlayWindow = overlay;
         overlay.PreviewKeyDown += (_, args) => HandleKey(args);
+        // (clicking the full-screen controls makes it the active window all the same: the Clip note goes by both)
+        overlay.Activated += (_, _) => ShowClipTip();
+        overlay.Deactivated += (_, _) => ClipTipWindowDeactivated();
 
         var handle = new WindowInteropHelper(overlay).Handle;
         if (handle != IntPtr.Zero)

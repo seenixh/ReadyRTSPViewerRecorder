@@ -31,6 +31,27 @@
             <Setter Property="Margin" Value="0,0,6,0" />
         </Style>
 
+        <!-- The Clip button while a clip is being marked ("End clip"): red, bold and taller than the other buttons, so
+             it stands out. The extra height reaches into the space above and below the row, so nothing else moves.
+             Its own colours for hover and press (the theme's would turn it grey). -->
+        <Style x:Key="EndClipButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+            <Style.Resources>
+                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#F0303F" />
+                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#C50F1F" />
+                <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#C50F1F" />
+                <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#A80D1A" />
+                <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#E6FFFFFF" />
+            </Style.Resources>
+            <Setter Property="Background" Value="{StaticResource RecRedBrush}" />
+            <Setter Property="BorderBrush" Value="#C50F1F" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Margin" Value="0,-5,6,-5" />
+        </Style>
+
         <!-- Quick save and Adjust clip length, by a find's text: in the Activity list (icons) and in the timeline's
              hover card (with words). Quick save turns while saving, then shows a tick. -->
         <Style x:Key="ClipActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -201,10 +222,11 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="RecordingsTab" Style="{StaticResource PanelTab}" GroupName="FilesView" Content="Recordings"
-                                     IsChecked="True" Checked="FilesView_Changed" ToolTip="The recordings in the recordings folder" />
+                        <!-- Activity first: the list opens on it (see FilesToggle_Changed) -->
                         <RadioButton x:Name="ActivityTab" Style="{StaticResource PanelTab}" GroupName="FilesView" Content="Activity"
-                                     Checked="FilesView_Changed" ToolTip="Everything found on the timeline, newest first, with a picture of each" />
+                                     IsChecked="True" Checked="FilesView_Changed" ToolTip="Everything found on the timeline, newest first, with a picture of each" />
+                        <RadioButton x:Name="RecordingsTab" Style="{StaticResource PanelTab}" GroupName="FilesView" Content="Recordings"
+                                     Checked="FilesView_Changed" ToolTip="The recordings in the recordings folder" />
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button Style="{StaticResource PanelButton}" Click="RefreshFiles_Click" ToolTip="Refresh the list">

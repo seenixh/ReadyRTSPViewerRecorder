@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.13.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.13.1-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.13.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.13.1-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -531,7 +531,7 @@ and works like a DVR for the current recording:
   forward uses the player itself. Going back shows the exact earlier frame, decoded by FFmpeg, so it works
   on any recording. The time then shows hundredths of a second, and **Snapshot** saves that exact frame.
   **Play** carries on from the frame on screen.
-- **Activity:** the **Activity** tab at the top of the Files list shows everything found on the timeline,
+- **Activity:** the first tab of the Files list (it opens on it) shows everything found on the timeline,
   newest first, with a small picture of each (made the first time it's shown, then kept with the detection
   results). Click one to watch it from just before. Hover over one (or choose it) and two buttons show by its
   text: **Quick save** saves its clip straight away, and **Adjust clip length** opens the **Save a clip**
@@ -543,11 +543,12 @@ and works like a DVR for the current recording:
   [activity period](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen) to see more.
 - **Clip:** saves part of the recordings as an MP4 of its own. Use the buttons on a find in the Activity
   list, or right-click a mark on the timeline (or a find) and choose **Quick save** or **Adjust clip
-  length…**; or press **Clip** (or C) where it should start (the button becomes **End clip** and the stretch
-  shows on the timeline), move to where it should end (drag the round handle on the timeline, play or jump) and
-  press it again. A note above the timeline says so while you mark one: **Got it** closes it, **Don't show this
-  again** turns it off. Esc cancels a clip being marked. Adjust clip length and C open the **Save a clip**
-  window; Quick save saves without it.
+  length…**; or press **Clip** (or C) where it should start (the button becomes a big red **End clip**, the
+  round handle on the timeline turns red and glows until you grab it, and the stretch shows on the timeline),
+  move to where it should end (drag the round handle, play or jump) and press it again. A note above the
+  timeline says so while you mark one: **Got it** closes it, **Don't show this again** turns it off. Esc
+  cancels a clip being marked. Adjust clip length and C open the **Save a clip** window; Quick save saves
+  without it.
 - **Save a clip window:** shows the recording from 3 minutes before the clip to 3 minutes after, with a player
   of its own, and plays the clip once. Under the picture, a strip of pictures covers those minutes, with the
   clip between two yellow ends and what was found marked in color (striped parts had nothing recorded). Drag
@@ -565,11 +566,12 @@ and works like a DVR for the current recording:
   and save again. **Cancel** or Esc closes the window. A clip can be up to 60 minutes, across several
   recording files, and is a copy of the recorded video (no re-encoding), so it starts at the keyframe just
   before.
-- **Files:** opens a list of the recordings in the recordings folder, newest first. Double-click one (or
-  right-click, **Play here**) to play it in the viewer. A file from the current recording plays on the
-  recording's timeline. An older file plays on its own (badge **PLAYBACK**) with its own timeline, then
-  carries on with the next recording in the folder. Right-click also offers **Open in the default player**
-  and **Show in folder**. In full screen the list floats over the right side of the picture.
+- **Files:** opens the list on its **Activity** tab (above). The **Recordings** tab lists the recordings in
+  the recordings folder, newest first. Double-click one (or right-click, **Play here**) to play it in the
+  viewer. A file from the current recording plays on the recording's timeline. An older file plays on its
+  own (badge **PLAYBACK**) with its own timeline, then carries on with the next recording in the folder.
+  Right-click also offers **Open in the default player** and **Show in folder**. In full screen the list
+  floats over the right side of the picture.
 - **Next file in:** while recording, a badge counts down to the next new file. It turns yellow at 80 % of
   the file length and red at 90 %.
 - **Record / Stop recording** and **Connect / Disconnect** control the same recording and connection as
