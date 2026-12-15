@@ -31,6 +31,100 @@
             <Setter Property="Margin" Value="0,0,6,0" />
         </Style>
 
+        <!-- Quick save and Adjust clip length, by a find's text: in the Activity list (icons) and in the timeline's
+             hover card (with words). Quick save turns while saving, then shows a tick. -->
+        <Style x:Key="ClipActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="300" />
+        </Style>
+        <Style x:Key="QuickSaveIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="Text" Value="&#xE74E;" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Clip}" Value="Saving">
+                    <Setter Property="Text" Value="&#xE895;" />
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard x:Name="Spin">
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                 From="0" To="360" Duration="0:0:1.2" RepeatBehavior="Forever" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <StopStoryboard BeginStoryboardName="Spin" />
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Clip}" Value="Saved">
+                    <Setter Property="Text" Value="&#xE73E;" />
+                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="QuickSaveWords" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="Text" Value="Quick save" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Clip}" Value="Saving">
+                    <Setter Property="Text" Value="Saving…" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Clip}" Value="Saved">
+                    <Setter Property="Text" Value="Saved" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <DataTemplate x:Key="ClipButtons" DataType="{x:Type local:ActivityItem}">
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="QuickSaveButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" Click="QuickSave_Click"
+                        ToolTip="Quick save" ToolTipOpening="QuickSave_ToolTipOpening" AutomationProperties.Name="Quick save">
+                    <TextBlock Style="{StaticResource QuickSaveIcon}">
+                        <TextBlock.RenderTransform>
+                            <RotateTransform />
+                        </TextBlock.RenderTransform>
+                    </TextBlock>
+                </Button>
+                <Button x:Name="AdjustClipButton" Style="{StaticResource ClipActionButton}" Click="AdjustClip_Click"
+                        AutomationProperties.Name="Adjust clip length"
+                        ToolTip="Adjust clip length: opens Save a clip, where you can add time before and after the find and watch it before saving.">
+                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8C6;" VerticalAlignment="Center" />
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ClipButtonsWithWords" DataType="{x:Type local:ActivityItem}">
+            <WrapPanel>
+                <Button x:Name="QuickSaveButton" Style="{StaticResource ClipActionButton}" Margin="0,0,6,0" Click="QuickSave_Click"
+                        ToolTip="Quick save" ToolTipOpening="QuickSave_ToolTipOpening" AutomationProperties.Name="Quick save">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource QuickSaveIcon}">
+                            <TextBlock.RenderTransform>
+                                <RotateTransform />
+                            </TextBlock.RenderTransform>
+                        </TextBlock>
+                        <TextBlock Style="{StaticResource QuickSaveWords}" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="AdjustClipButton" Style="{StaticResource ClipActionButton}" Click="AdjustClip_Click"
+                        AutomationProperties.Name="Adjust clip length"
+                        ToolTip="Adjust clip length: opens Save a clip, where you can add time before and after the find and watch it before saving.">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8C6;" VerticalAlignment="Center" />
+                        <TextBlock Text="Adjust clip length" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </StackPanel>
+                </Button>
+            </WrapPanel>
+        </DataTemplate>
+
         <Style x:Key="BarToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Height" Value="36" />
@@ -187,21 +281,45 @@
                                         <Image Source="{Binding Picture}" Stretch="UniformToFill" />
                                     </Grid>
                                 </Border>
-                                <StackPanel Grid.Column="1" Margin="10,2,0,0">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Ellipse Width="9" Height="9" Margin="0,1,7,0" Fill="{Binding Brush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding What}" FontWeight="SemiBold" />
+                                <Grid Grid.Column="1" Margin="10,2,0,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse Width="9" Height="9" Margin="0,1,7,0" Fill="{Binding Brush}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding What}" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding When}" Margin="0,3,0,0" />
+                                        <TextBlock Text="{Binding Length}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
-                                    <TextBlock Text="{Binding When}" Margin="0,3,0,0" />
-                                    <TextBlock Text="{Binding Length}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
+                                    <!-- Quick save and Adjust clip length, by the length: shown while the row is hovered or
+                                         chosen, and while its clip is being saved or has been -->
+                                    <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                                        <Grid.Style>
+                                            <Style TargetType="Grid">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding HasClip}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Grid.Style>
+                                        <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ClipButtons}" />
+                                    </Grid>
+                                </Grid>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                     <ListBox.ContextMenu>
                         <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
                             <MenuItem Header="Watch" FontWeight="SemiBold" Click="WatchActivity_Click" />
-                            <MenuItem Header="Save as a clip…" Click="ClipActivity_Click" />
+                            <MenuItem Header="Quick save" Click="QuickSaveActivity_Click" />
+                            <MenuItem Header="Adjust clip length…" Click="ClipActivity_Click" />
                         </ContextMenu>
                     </ListBox.ContextMenu>
                 </ListBox>

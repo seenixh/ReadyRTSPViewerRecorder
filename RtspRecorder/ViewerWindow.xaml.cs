@@ -107,6 +107,7 @@ public partial class ViewerWindow : Window
     private bool _filesOpen;
     private int _openPopups;             // context menus and dialogs: the full-screen controls stay up meanwhile
     private int _tick;
+    private bool _clipWindowOpen;
 
     // How much time the timeline and its activity bar cover: null = the current recording (the default), or the
     // last so many minutes / hours, across all the recordings in the folder.
@@ -449,9 +450,11 @@ public partial class ViewerWindow : Window
     }
 
     /// <summary>The recordings in the chosen period, oldest first: the current recording's files and the folder's.</summary>
-    private List<RangeFile> RangeFiles()
+    private List<RangeFile> RangeFiles() => FilesFrom(RangeWindow().Start);
+
+    /// <summary>The recordings that end after <paramref name="from"/>, oldest first: the current recording's files and the folder's.</summary>
+    private List<RangeFile> FilesFrom(DateTime from)
     {
-        var from = RangeWindow().Start;
         var list = new List<RangeFile>();
         var session = _host.CurrentRecordingFiles;
         var sessionPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1971,7 +1974,7 @@ public partial class ViewerWindow : Window
     private void ApplyAudio()
     {
         int volume = (int)Math.Round(VolumeSlider.Value);
-        bool muted = MuteToggle.IsChecked == true;
+        bool muted = MuteToggle.IsChecked == true || _clipWindowOpen; // (the Save a clip window's clip is heard instead)
         Enqueue(() =>
         {
             _player.Volume = volume; // above 100 amplifies, as in VLC

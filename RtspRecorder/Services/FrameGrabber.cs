@@ -28,15 +28,36 @@ public static partial class FrameGrabber
 
         var times = FrameTimes(stderr);
         if (stdout.Length == 0 || times.Count == 0) return null;
+        return (times[0], Bitmap(stdout));
+    }
 
+    /// <summary>
+    /// A small picture of the recording at about <paramref name="seconds"/> (the frame FFmpeg lands on, not
+    /// necessarily the exact one), <paramref name="height"/> pixels high. Null if there's none.
+    /// </summary>
+    public static async Task<BitmapSource?> PictureAsync(string ffmpeg, string file, double seconds, int height, CancellationToken ct)
+    {
+        var (stdout, _) = await RunAsync(ffmpeg,
+        [
+            "-hide_banner", "-nostats", "-loglevel", "error",
+            "-ss", Num(Math.Max(0, seconds)), "-i", file,
+            "-map", "0:v:0", "-frames:v", "1", "-vf", $"scale=-2:{height}",
+            "-f", "image2pipe", "-c:v", "bmp", "-",
+        ], ct).ConfigureAwait(false);
+        return stdout.Length == 0 ? null : Bitmap(stdout);
+    }
+
+    /// <summary>A BMP from FFmpeg as a frozen bitmap that any thread can use.</summary>
+    private static BitmapSource Bitmap(byte[] bmp)
+    {
         // Copied into a plain bitmap: a decoded frame stays tied to this (background) thread's decoder.
-        var decoded = new BmpBitmapDecoder(new MemoryStream(stdout), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        var decoded = new BmpBitmapDecoder(new MemoryStream(bmp), BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
         int stride = decoded.PixelWidth * ((decoded.Format.BitsPerPixel + 7) / 8);
         var pixels = new byte[stride * decoded.PixelHeight];
         decoded.CopyPixels(pixels, stride, 0);
         var picture = BitmapSource.Create(decoded.PixelWidth, decoded.PixelHeight, 96, 96, decoded.Format, decoded.Palette, pixels, stride);
         picture.Freeze();
-        return (times[0], picture);
+        return picture;
     }
 
     /// <summary>

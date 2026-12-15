@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.12.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.13.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.12.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.13.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -316,7 +316,7 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
   cats, dogs and larger animals, not small ones like squirrels or birds.
 
 In the viewer, hover over a mark to see a picture of what was found, what it was and when, and click it to
-watch from just before. The
+watch from just before. Its buttons save it as a clip. The
 **‹** and **›** buttons by the summary above the timeline (or Ctrl+← / Ctrl+→) jump to the previous or next
 one. For a recording that hasn't been checked, the viewer offers **Find people and vehicles**. The viewer's
 and the web page's **Activity** lists show a small picture of each find. Both can show only people, vehicles
@@ -515,8 +515,10 @@ and works like a DVR for the current recording:
 - **Marks:** hover over a mark for a card with a picture of what was found, what it was and when. The mark
   under the mouse grows, so it's easy to pick out among its neighbours, and the card follows as you move
   along the timeline. Where marks overlap, the card says how many more are there (a shorter period spreads
-  them out). The picture can be turned off: untick **Show a picture when hovering over a mark** at the bottom
-  of the activity period menu, or in a mark's right-click menu.
+  them out). The card stays open while the mouse moves up onto it: **Quick save** and **Adjust clip length**
+  under its text work as they do in the **Activity** list (below), and a click on the picture watches the
+  find. It closes a moment after the mouse leaves it. The picture can be turned off: untick **Show a picture
+  when hovering over a mark** at the bottom of the activity period menu, or in a mark's right-click menu.
 - **Filter:** the button next to the activity period (**All** at first) shows only **People**, **Vehicles**
   or **Animals**, or any two, on the timeline, in the Activity list and for ‹ / ›. The summary says how many
   are hidden. **Show all** brings everything back. The choice is kept.
@@ -531,15 +533,38 @@ and works like a DVR for the current recording:
   **Play** carries on from the frame on screen.
 - **Activity:** the **Activity** tab at the top of the Files list shows everything found on the timeline,
   newest first, with a small picture of each (made the first time it's shown, then kept with the detection
-  results). Click one to watch it from just before; right-click to save it as a clip. Show a longer
+  results). Click one to watch it from just before. Hover over one (or choose it) and two buttons show by its
+  text: **Quick save** saves its clip straight away, and **Adjust clip length** opens the **Save a clip**
+  window to add time before and after it first. Quick save saves the find with the extra time the window would
+  start with (5 seconds before and after, or the extra time you chose to keep), and its tooltip shows the exact
+  times. While it saves, the button turns; then a green tick stays by the find (click it to show the clip in
+  its folder) and the status line names the clip. A find that has only just happened is saved once its last
+  seconds are recorded. Right-click a find for the same two choices. Show a longer
   [activity period](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen) to see more.
-- **Clip:** saves part of the recordings as an MP4 of its own. Press **Clip** (or C) where it should start;
-  the button becomes **End clip** and the stretch shows on the timeline. Move to where it should end (play,
-  drag or jump) and press it again. The **Save a clip** window shows the times, which you can change, and saves
-  it in a `Clips` folder inside the recordings folder (never deleted by the app). A clip can be up to
-  60 minutes, across several recording files, and is a copy of the recorded video (no re-encoding), so it
-  starts at the keyframe just before. Right-click a mark on the timeline, or a find in the Activity list, to
-  save it as a clip with 5 seconds before and after. Esc cancels a clip being marked.
+- **Clip:** saves part of the recordings as an MP4 of its own. Use the buttons on a find in the Activity
+  list, or right-click a mark on the timeline (or a find) and choose **Quick save** or **Adjust clip
+  length…**; or press **Clip** (or C) where it should start (the button becomes **End clip** and the stretch
+  shows on the timeline), move to where it should end (drag the round handle on the timeline, play or jump) and
+  press it again. A note above the timeline says so while you mark one: **Got it** closes it, **Don't show this
+  again** turns it off. Esc cancels a clip being marked. Adjust clip length and C open the **Save a clip**
+  window; Quick save saves without it.
+- **Save a clip window:** shows the recording from 3 minutes before the clip to 3 minutes after, with a player
+  of its own, and plays the clip once. Under the picture, a strip of pictures covers those minutes, with the
+  clip between two yellow ends and what was found marked in color (striped parts had nothing recorded). Drag
+  an end to add time to the clip or take it away; when you let go, the first or last few seconds of the clip
+  play, then pause. ← / → move the chosen end by a second (Shift: 10 seconds); click an end to choose it. You
+  can also type the times (further out than 3 minutes, the strip shows more). Click the strip, or drag the
+  slider under it, to watch any moment; |◁ and ▷| (Home and End) watch the start and the end of the clip, and
+  **Play clip** (or P) plays all of it. Space plays and pauses, M mutes; the viewer itself is silent while the
+  window is open. A find's clip starts with 5 seconds before and after. **Reset to activity only** (or R)
+  moves the yellow ends back to just what was found and plays it (for a clip marked with C, **Reset to what
+  you marked**). Tick **Start the next clips with this extra time** to keep the extra time of the clip you
+  save (say 20 s before and 15 s after) for the next clips, from a find or marked with C, and for **Quick
+  save**. **Save clip** (or Enter) saves it in a `Clips` folder inside the recordings folder (never deleted by
+  the app); **Show in folder** then finds it, and you can change the ends
+  and save again. **Cancel** or Esc closes the window. A clip can be up to 60 minutes, across several
+  recording files, and is a copy of the recorded video (no re-encoding), so it starts at the keyframe just
+  before.
 - **Files:** opens a list of the recordings in the recordings folder, newest first. Double-click one (or
   right-click, **Play here**) to play it in the viewer. A file from the current recording plays on the
   recording's timeline. An older file plays on its own (badge **PLAYBACK**) with its own timeline, then
@@ -569,7 +594,7 @@ and works like a DVR for the current recording:
 | Ctrl+← / Ctrl+→ | Previous / next person or vehicle |
 | Ctrl+R | Start / stop recording |
 | S | Snapshot |
-| C | Start / end a clip |
+| C | Start / end a clip (then the Save a clip window opens) |
 | M | Mute |
 | ↑ / ↓ | Volume |
 | F11 or F (or double-click) | Full screen |

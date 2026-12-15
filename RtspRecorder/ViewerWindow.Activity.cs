@@ -1,11 +1,15 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using RtspRecorder.Services;
+using RtspRecorder.Services.Detection;
 
 namespace RtspRecorder;
 
@@ -19,6 +23,15 @@ public partial class ViewerWindow
     private readonly Dictionary<string, ImageSource?> _pictures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<ImageSource?>> _picturesComing = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _picturesStop = new();
+    // Quick save: finds (by key) being saved as clips, and those saved (where to)
+    private readonly HashSet<string> _quickSaving = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _quickSaved = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource _clipsStop = new();
+    private ActivityItem? _cardItem; // the find in the timeline's hover card (for its buttons)
+    // While a clip is being marked: how to choose where it ends, above the Clip button
+    private Popup? _clipTip;
+    private TextBlock? _clipTipTitle;
+    private bool _clipTipShown, _clipTipClosed; // (shown: counted in _openPopups; closed: Got it, for this clip)
     private DateTime? _clipStart;
     private DateTime? _pendingWatch;
 
@@ -29,8 +42,23 @@ public partial class ViewerWindow
         ActivityListBox.ItemsSource = _activity;
         Marks.MarkRightClicked += ShowMarkMenu;
         Marks.PictureFor = PictureOfAsync;
+        Marks.ButtonsFor = CardButtons;
         Marks.ShowPictures = _host.Settings.ViewerHoverPictures;
-        Closed += (_, _) => _picturesStop.Cancel();
+        Deactivated += (_, _) => HideClipTip(); // (it floats above other windows: back when this one is)
+        Activated += (_, _) => ShowClipTip();
+        LocationChanged += (_, _) => MoveClipTip();
+        SizeChanged += (_, _) => MoveClipTip();
+        ClipButton.IsVisibleChanged += (_, _) =>
+        {
+            if (ClipButton.IsVisible) ShowClipTip();
+            else HideClipTip();
+        };
+        Closed += (_, _) =>
+        {
+            HideClipTip();
+            _picturesStop.Cancel();
+            _clipsStop.Cancel(); // (a clip being saved is stopped, and nothing is left behind)
+        };
     }
 
     // ------------------------------------------------------------------ the Activity list
@@ -52,7 +80,7 @@ public partial class ViewerWindow
         NoActivityText.Visibility = activity && _activity.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         FilesFolderText.Visibility = activity ? Visibility.Collapsed : Visibility.Visible;
         FilesHintText.Text = activity
-            ? "Click one to watch it. Right-click to save it as a clip. The list shows what's on the timeline: to see more, show a longer period (the button above the timeline)."
+            ? "Click one to watch it. Hover over one for its buttons: Quick save saves it as a clip, Adjust clip length adds time first. The list shows what's on the timeline: to see more, show a longer period (the button above the timeline)."
             : "Double-click a recording to play it here. Right-click for more.";
     }
 
@@ -73,6 +101,7 @@ public partial class ViewerWindow
             {
                 var key = ActivityItem.Make(m);
                 var item = old.TryGetValue(key, out var kept) && ReferenceEquals(kept.Mark.File, m.File) ? kept : new ActivityItem(m);
+                ShowClipState(item);
                 _activity.Add(item);
                 if (key == selected) ActivityListBox.SelectedItem = item;
             }
@@ -187,7 +216,7 @@ public partial class ViewerWindow
 
     private void ActivityListBox_MouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (ActivityItemAt(e.OriginalSource) is not { } item) return;
+        if (InButton(e.OriginalSource) || ActivityItemAt(e.OriginalSource) is not { } item) return; // (a button on the picture)
         ActivityListBox.SelectedItem = item;
         JumpTo(item.Mark);
     }
@@ -209,15 +238,166 @@ public partial class ViewerWindow
         if (ActivityListBox.SelectedItem is ActivityItem item) ClipOf(item.Mark);
     }
 
+    private void QuickSaveActivity_Click(object sender, RoutedEventArgs e)
+    {
+        if (ActivityListBox.SelectedItem is ActivityItem item) QuickSave(item.Mark);
+    }
+
+    /// <summary>Quick save on a find's picture; once saved, it shows the clip in its folder.</summary>
+    private void QuickSave_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ActivityItem item) return;
+        if (item.Clip == ClipState.Saved && item.ClipPath is { } path) ShowInFolder(path);
+        else QuickSave(item.Mark);
+    }
+
+    /// <summary>Adjust clip length on a find's picture: the Save a clip window.</summary>
+    private void AdjustClip_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ActivityItem item) return;
+        Marks.HideCard();
+        ClipOf(item.Mark);
+    }
+
+    /// <summary>Quick save and Adjust clip length, under the text of the timeline's hover card.</summary>
+    private FrameworkElement CardButtons(TimelineMark mark)
+    {
+        var item = new ActivityItem(mark);
+        ShowClipState(item);
+        _cardItem = item;
+        return new ContentPresenter { Content = item, ContentTemplate = (DataTemplate)FindResource("ClipButtonsWithWords") };
+    }
+
+    /// <summary>Quick save's tooltip says exactly what it saves (or has saved).</summary>
+    private void QuickSave_ToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ActivityItem item } button) return;
+        if (item.Clip == ClipState.Saving)
+        {
+            button.ToolTip = "Saving the clip…";
+            return;
+        }
+        if (item.Clip == ClipState.Saved && item.ClipPath is { } path)
+        {
+            button.ToolTip = $"Saved: {System.IO.Path.GetFileName(path)}. Click to show it in its folder.";
+            return;
+        }
+        var (from, to, before, after) = SaveClipDialog.StartingClip(_host.Settings, item.Mark.Start, item.Mark.End, find: true);
+        string extra = before == 0 && after == 0 ? "no extra time"
+            : before == after ? $"{Amount(before)} before and after"
+            : $"{Amount(before)} before and {Amount(after)} after";
+        if (_host.Settings.ClipRememberExtra) extra += " (the extra time you chose to keep)";
+        button.ToolTip = $"Quick save: saves this find as a clip right away, {from:HH:mm:ss}–{to:HH:mm:ss}, with {extra}.";
+
+        static string Amount(int seconds) => SaveClipDialog.Amount(TimeSpan.FromSeconds(seconds));
+    }
+
+    /// <summary>
+    /// Saves a find as a clip straight away, as the Save a clip window would start it (with the extra time kept, or
+    /// 5 seconds before and after). The find's picture shows it's being saved, then that it is.
+    /// </summary>
+    private async void QuickSave(TimelineMark mark)
+    {
+        var key = ActivityItem.Make(mark);
+        if (_quickSaving.Contains(key))
+        {
+            ShowStatus("That clip is being saved.");
+            return;
+        }
+        if (_quickSaved.TryGetValue(key, out var done))
+        {
+            ShowStatus($"Saved already: {System.IO.Path.GetFileName(done)}. Adjust clip length saves another with other times.");
+            return;
+        }
+
+        var (from, to, _, _) = SaveClipDialog.StartingClip(_host.Settings, mark.Start, mark.End, find: true);
+        _quickSaving.Add(key);
+        UpdateClipState(key);
+        (string? Path, string? Error) result;
+        try
+        {
+            // A find that has only just happened: the seconds after it are recorded first (a few seconds at most).
+            var wait = to + LiveEdge - DateTime.Now;
+            if (wait > TimeSpan.Zero && wait < TimeSpan.FromSeconds(30) && mark.File is { IsActive: true })
+            {
+                ShowStatus($"Saving a clip, {from:HH:mm:ss}–{to:HH:mm:ss}, once its last seconds are recorded…");
+                await Task.Delay(wait, _clipsStop.Token);
+            }
+            ShowStatus($"Saving a clip, {from:HH:mm:ss}–{to:HH:mm:ss}…");
+            result = await _host.SaveClipAsync(from, to, _clipsStop.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // (the viewer was closed)
+        }
+        catch (Exception ex)
+        {
+            result = (null, ex.Message);
+        }
+        _quickSaving.Remove(key);
+        if (_clipsStop.IsCancellationRequested) return; // (the viewer was closed)
+
+        if (result.Path is { } path)
+        {
+            _quickSaved[key] = path;
+            ShowStatus("Clip saved: " + System.IO.Path.GetFileName(path));
+        }
+        else
+        {
+            ShowStatus("Couldn't save the clip. " + (result.Error ?? ""));
+        }
+        UpdateClipState(key);
+    }
+
+    /// <summary>The find's row shows whether its clip is being saved, or was.</summary>
+    private void ShowClipState(ActivityItem item)
+    {
+        if (_quickSaving.Contains(item.Key)) item.SetClip(ClipState.Saving, null);
+        else if (_quickSaved.TryGetValue(item.Key, out var path)) item.SetClip(ClipState.Saved, path);
+        else item.SetClip(ClipState.None, null);
+    }
+
+    private void UpdateClipState(string key)
+    {
+        foreach (var item in _activity)
+            if (item.Key == key) ShowClipState(item);
+        if (_cardItem?.Key == key) ShowClipState(_cardItem);
+    }
+
+    private void ShowInFolder(string path)
+    {
+        if (!File.Exists(path))
+        {
+            ShowStatus("The clip isn't there any more: " + System.IO.Path.GetFileName(path));
+            return;
+        }
+        Shell(new ProcessStartInfo("explorer.exe") { ArgumentList = { "/select,", path } });
+    }
+
+    /// <summary>The mouse went down on a button (inside a row of the list), not on the row itself.</summary>
+    private static bool InButton(object source)
+    {
+        for (var d = source as DependencyObject; d != null;
+             d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is ButtonBase) return true;
+            if (d is ListBoxItem) return false;
+        }
+        return false;
+    }
+
     /// <summary>A mark on the timeline was right-clicked.</summary>
     private void ShowMarkMenu(TimelineMark mark)
     {
         var menu = new ContextMenu();
         var watch = new MenuItem { Header = "Watch", FontWeight = FontWeights.SemiBold };
         watch.Click += (_, _) => JumpTo(mark);
-        var clip = new MenuItem { Header = "Save as a clip…" };
+        var quick = new MenuItem { Header = "Quick save" };
+        quick.Click += (_, _) => QuickSave(mark);
+        var clip = new MenuItem { Header = "Adjust clip length…" };
         clip.Click += (_, _) => ClipOf(mark);
         menu.Items.Add(watch);
+        menu.Items.Add(quick);
         menu.Items.Add(clip);
         menu.Items.Add(new Separator());
         menu.Items.Add(HoverPicturesItem());
@@ -232,7 +412,7 @@ public partial class ViewerWindow
 
     private void ClipButton_Click(object sender, RoutedEventArgs e) => ToggleClip();
 
-    /// <summary>First press: the clip starts here. Second press: it ends here, and the Save clip window opens.</summary>
+    /// <summary>First press: the clip starts here. Second press: it ends here, and the Save a clip window opens.</summary>
     private void ToggleClip()
     {
         if (_clipStart is not { } start)
@@ -248,6 +428,8 @@ public partial class ViewerWindow
             ClipButton.ToolTip = "Press here (or C) where the clip should end. Esc cancels it.";
             ShowStatus($"The clip starts at {_clipStart:HH:mm:ss}. Move to where it should end and press End clip (or C). Esc cancels it.");
             UpdateClipSpan(Timeline());
+            _clipTipClosed = false;
+            ShowClipTip();
             return;
         }
 
@@ -256,18 +438,123 @@ public partial class ViewerWindow
         var from = start < end ? start : end;
         var to = start < end ? end : start;
         if (to - from < TimeSpan.FromSeconds(1)) to = from + TimeSpan.FromSeconds(30);
-        ShowClipDialog(from, to);
+        ShowClipDialog(from, to, find: null);
     }
 
     private void CancelClip(bool quiet = false)
     {
         if (_clipStart == null) return;
         _clipStart = null;
+        HideClipTip();
         ClipLabel.Text = "Clip";
         UpdateClipLabel(ControlsRow.ActualWidth);
         ClipButton.ToolTip = "Save part of the recordings as a clip: press here (or C) where it should start, then again where it should end";
         Marks.Span = null;
         if (!quiet) ShowStatus("No clip.");
+    }
+
+    /// <summary>
+    /// While a clip is being marked: a note above the Clip button saying how to choose where it ends (unless it was
+    /// turned off, or closed for this clip). It doesn't take the keyboard, and the full-screen controls stay up meanwhile.
+    /// </summary>
+    private void ShowClipTip()
+    {
+        if (_clipStart is not { } start || _clipTipClosed || _host.Settings.ViewerClipTipOff || !IsActive || !ClipButton.IsVisible)
+            return;
+        _clipTip ??= MakeClipTip();
+        _clipTipTitle!.Text = $"The clip starts at {start:HH:mm:ss}";
+        if (!_clipTipShown)
+        {
+            _clipTipShown = true;
+            _openPopups++;
+        }
+        _clipTip.IsOpen = true;
+        MoveClipTip();
+    }
+
+    private void HideClipTip()
+    {
+        if (_clipTip != null) _clipTip.IsOpen = false;
+        if (!_clipTipShown) return;
+        _clipTipShown = false;
+        _openPopups = Math.Max(0, _openPopups - 1);
+        if (_fullscreen) ShowControlsForAWhile();
+    }
+
+    /// <summary>
+    /// Above the timeline (so it doesn't hide what's being dragged along), in line with the Clip button; again after the
+    /// window moves.
+    /// </summary>
+    private void MoveClipTip()
+    {
+        if (_clipTip is not { IsOpen: true } tip || tip.Child is not FrameworkElement box) return;
+        double width = box.ActualWidth > 0 ? box.ActualWidth : box.Width;
+        double centre;
+        try
+        {
+            centre = ClipButton.TranslatePoint(new Point(ClipButton.ActualWidth / 2, 0), Marks).X;
+        }
+        catch (InvalidOperationException)
+        {
+            centre = Marks.ActualWidth / 2; // (not laid out together just now)
+        }
+        tip.HorizontalOffset = centre - width / 2 + 0.01;
+        tip.HorizontalOffset -= 0.01; // (a change, so the popup works out its place again)
+    }
+
+    private Popup MakeClipTip()
+    {
+        _clipTipTitle = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        var how = new TextBlock
+        {
+            Text = "Drag the round handle on the timeline to where the clip should end (or let it play to there), " +
+                   "then click End clip.",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
+        };
+        var note = new TextBlock
+        {
+            Text = "The clip shows on the timeline as you go. Esc cancels it.", TextWrapping = TextWrapping.Wrap,
+            FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
+        };
+        note.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        var ok = new Button { Content = "Got it", Focusable = false, MinWidth = 80, Margin = new Thickness(8, 0, 0, 0) };
+        ok.SetResourceReference(StyleProperty, "AccentButtonStyle");
+        ok.Click += (_, _) =>
+        {
+            _clipTipClosed = true;
+            HideClipTip();
+        };
+        var never = new Button { Content = "Don't show this again", Focusable = false };
+        never.Click += (_, _) =>
+        {
+            _host.Settings.ViewerClipTipOff = true;
+            _host.Settings.Save();
+            HideClipTip();
+            ShowStatus("The note won't show again. The Clip button's tooltip says how it works.");
+        };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0),
+            Children = { never, ok },
+        };
+        var box = new Border
+        {
+            Width = 320, Padding = new Thickness(14, 12, 14, 12),
+            Child = new StackPanel { Children = { _clipTipTitle, how, note, buttons } },
+        };
+        box.SetResourceReference(Border.BackgroundProperty, "ToolTipBackground");
+        box.SetResourceReference(Border.BorderBrushProperty, "ToolTipBorderBrush");
+        box.SetResourceReference(Border.BorderThicknessProperty, "ToolTipBorderThemeThickness");
+        box.SetResourceReference(Border.CornerRadiusProperty, "OverlayCornerRadius");
+        box.SetResourceReference(TextElement.ForegroundProperty, "ToolTipForeground");
+        box.SetResourceReference(TextElement.FontFamilyProperty, "ContentControlThemeFontFamily");
+        box.SetResourceReference(TextElement.FontSizeProperty, "ControlContentThemeFontSize");
+        AutomationProperties.SetName(box, "How to mark a clip");
+        return new Popup
+        {
+            Child = box, PlacementTarget = Marks, Placement = PlacementMode.Top, VerticalOffset = -10,
+            AllowsTransparency = true, StaysOpen = true, PopupAnimation = PopupAnimation.Fade,
+        };
     }
 
     /// <summary>In a narrow window only the icon shows, except "End clip" (it's how you finish one).</summary>
@@ -278,18 +565,25 @@ public partial class ViewerWindow
         ClipIcon.Margin = new Thickness(0, 0, label ? 8 : 0, 0);
     }
 
-    /// <summary>A find saved as a clip, with a little before and after.</summary>
-    private void ClipOf(TimelineMark mark) =>
-        ShowClipDialog(mark.Start - TimeSpan.FromSeconds(5), mark.End + TimeSpan.FromSeconds(5));
+    /// <summary>A find saved as a clip (the window adds a little before and after).</summary>
+    private void ClipOf(TimelineMark mark) => ShowClipDialog(mark.Start, mark.End, mark);
 
-    private void ShowClipDialog(DateTime from, DateTime to)
+    /// <summary>
+    /// The Save a clip window, for <paramref name="from"/>..<paramref name="to"/> (what was found, or what was marked)
+    /// with the recording around it. The viewer is silent meanwhile, so only the clip is heard.
+    /// </summary>
+    private void ShowClipDialog(DateTime from, DateTime to, TimelineMark? find)
     {
-        if (to - from > ClipMaker.Longest) to = from + ClipMaker.Longest;
-        var where = _host.IsRemote
-            ? "Videos › Ready RTSP Viewer on this PC"
-            : "the Clips folder inside the recordings folder";
-        var dialog = new SaveClipDialog(from, to, where, _host.SaveClipAsync) { Owner = this };
+        var dialog = new SaveClipDialog(_host, from, to, find, ClipFiles, ClipFinds,
+            (int)Math.Round(VolumeSlider.Value), MuteToggle.IsChecked == true) { Owner = this };
+        if (!dialog.HasRecording)
+        {
+            ShowStatus("Nothing was recorded then.");
+            return;
+        }
         _openPopups++;
+        _clipWindowOpen = true;
+        ApplyAudio();
         try
         {
             dialog.ShowDialog();
@@ -297,7 +591,40 @@ public partial class ViewerWindow
         finally
         {
             _openPopups--;
+            _clipWindowOpen = false;
+            ApplyAudio();
         }
+        if (dialog.SavedPath is { } path) ShowStatus("Clip saved: " + System.IO.Path.GetFileName(path));
+    }
+
+    /// <summary>The recordings between two times, for the Save a clip window, with how far each can be played.</summary>
+    private List<ClipFile> ClipFiles(DateTime from, DateTime to)
+    {
+        var list = new List<ClipFile>();
+        var written = DateTime.Now - LiveEdge; // (the newest seconds of the file being recorded aren't on disk yet)
+        foreach (var f in FilesFrom(from))
+        {
+            if (f.Start >= to) continue;
+            var end = f.File.IsActive && f.End > written ? written : f.End;
+            if (end > f.Start) list.Add(new ClipFile(f.File, f.Start, end));
+        }
+        return list;
+    }
+
+    /// <summary>What was found in those recordings (as the viewer's filter shows it), for the Save a clip window.</summary>
+    private List<(DetectionCategory Category, DateTime Start, DateTime End)> ClipFinds(IReadOnlyList<ClipFile> files)
+    {
+        var list = new List<(DetectionCategory, DateTime, DateTime)>();
+        foreach (var f in files)
+        {
+            if (_host.Detections.EventsFor(f.File.Path) is not { } events) continue;
+            foreach (var e in events)
+            {
+                if (_host.Shows(e.Category) && ViewerShows(e.Category))
+                    list.Add((e.Category, f.Start + TimeSpan.FromSeconds(e.Start), f.Start + TimeSpan.FromSeconds(e.End)));
+            }
+        }
+        return list;
     }
 
     /// <summary>While a clip is being marked, its stretch shows on the timeline.</summary>

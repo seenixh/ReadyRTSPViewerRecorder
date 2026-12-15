@@ -105,10 +105,19 @@ public sealed class AppSettings
     public bool ViewerClickToPause { get; set; } = true;
     /// <summary>Hovering over a mark on the viewer's timeline shows a picture of what was found (set in the viewer).</summary>
     public bool ViewerHoverPictures { get; set; } = true;
+    /// <summary>The note that shows how to mark a clip (when Clip is pressed) was turned off ("Don't show this again").</summary>
+    public bool ViewerClipTipOff { get; set; }
     /// <summary>What the viewer's timeline and Activity list show, of what's marked (its filter).</summary>
     public bool ViewerShowPeople { get; set; } = true;
     public bool ViewerShowVehicles { get; set; } = true;
     public bool ViewerShowAnimals { get; set; } = true;
+    /// <summary>
+    /// Saving a clip: the Save a clip window starts the next clips with the extra time chosen for the last one saved
+    /// ("Remember" ticked), so many seconds before and after what was found or marked (at most 3 minutes each).
+    /// </summary>
+    public bool ClipRememberExtra { get; set; }
+    public int ClipExtraBeforeSeconds { get; set; } = 5;
+    public int ClipExtraAfterSeconds { get; set; } = 5;
 
     // --- Date/time and text drawn on the video ---
     public OverlaySettings Overlay { get; set; } = new();
@@ -183,6 +192,8 @@ public sealed class AppSettings
                 settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
                 settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);
                 settings.ViewerVolume = Math.Clamp(settings.ViewerVolume, 0, 125);
+                settings.ClipExtraBeforeSeconds = Math.Clamp(settings.ClipExtraBeforeSeconds, 0, 180);
+                settings.ClipExtraAfterSeconds = Math.Clamp(settings.ClipExtraAfterSeconds, 0, 180);
                 settings.SidePanelWidth = double.IsFinite(settings.SidePanelWidth)
                     ? Math.Clamp(settings.SidePanelWidth, 340, 4000) : DefaultSidePanelWidth;
                 return settings;

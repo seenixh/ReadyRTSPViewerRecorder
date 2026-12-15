@@ -5,11 +5,15 @@ using RtspRecorder.Services.Detection;
 
 namespace RtspRecorder;
 
+/// <summary>Quick save of a find: not yet, being saved, or saved.</summary>
+public enum ClipState { None, Saving, Saved }
+
 /// <summary>One find in the viewer's Activity list: what, when, how long, and a small picture of it (loaded when shown).</summary>
 public sealed class ActivityItem : INotifyPropertyChanged
 {
     private ImageSource? _picture;
     private string _pictureNote = "";
+    private ClipState _clip;
 
     public ActivityItem(TimelineMark mark)
     {
@@ -66,6 +70,24 @@ public sealed class ActivityItem : INotifyPropertyChanged
             _pictureNote = value;
             OnPropertyChanged();
         }
+    }
+
+    /// <summary>Quick save: whether the find is being (or was) saved as a clip; the buttons on the picture show it.</summary>
+    public ClipState Clip => _clip;
+
+    /// <summary>Being saved or saved: the buttons stay on the picture.</summary>
+    public bool HasClip => _clip != ClipState.None;
+
+    /// <summary>Where its clip was saved (Quick save).</summary>
+    public string? ClipPath { get; private set; }
+
+    public void SetClip(ClipState state, string? path)
+    {
+        ClipPath = path;
+        if (_clip == state) return;
+        _clip = state;
+        OnPropertyChanged(nameof(Clip));
+        OnPropertyChanged(nameof(HasClip));
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>

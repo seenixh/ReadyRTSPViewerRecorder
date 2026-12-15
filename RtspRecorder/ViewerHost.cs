@@ -94,7 +94,7 @@ internal interface IViewerHost
 
     // ---------------------------------------------------------------- clips
 
-    /// <summary>Where clips are saved (for the Save clip window).</summary>
+    /// <summary>Where clips are saved.</summary>
     string ClipFolder { get; }
 
     /// <summary>Saves <paramref name="from"/>..<paramref name="to"/> as a clip: where it went, or why not.</summary>
