@@ -164,7 +164,7 @@ public static class OverlayLayout
     /// <summary>Height of a block's letters in pixels at 1080p (roughly: capitals of the first line to the last line's descenders).</summary>
     public static double EstimatedHeight(OverlayItem item)
     {
-        int lines = Math.Max(1, item.PreviewLines(DateTime.Now).Count);
+        int lines = Math.Max(1, item.LayoutLineCount());
         return ((lines - 1) * FontCatalog.LineSpacing(item.FontFamily) + 0.95) * item.Size;
     }
 
@@ -203,7 +203,11 @@ public static class OverlayFilter
     /// Returns the -vf filter for the overlay, or null when there's nothing to draw. The text goes into small files
     /// in <paramref name="textFolder"/> (FFmpeg reads them when recording starts), which keeps the escaping simple.
     /// </summary>
-    public static string? Build(OverlaySettings settings, string textFolder)
+    /// <param name="timestampReload">
+    /// Read the date/time file again every this many frames while recording (0 = never), so the weather in it can
+    /// change: see <see cref="WriteTimestampFile"/>.
+    /// </param>
+    public static string? Build(OverlaySettings settings, string textFolder, int timestampReload = 0)
     {
         var shown = settings.ShownItems;
         if (shown.Count == 0) return null;
@@ -212,15 +216,25 @@ public static class OverlayFilter
         var filters = new List<string>();
         foreach (var item in shown)
         {
-            var textFile = Path.Combine(textFolder, item is TimestampOverlay ? "overlay-datetime.txt" : "overlay-text.txt");
-            File.WriteAllText(textFile, string.Join("\n", item.FfmpegLines()), new UTF8Encoding(false));
+            string textFile;
+            if (item is TimestampOverlay)
+            {
+                textFile = TimestampFile(textFolder);
+                WriteTimestampFile(textFolder, item.FfmpegLines());
+            }
+            else
+            {
+                textFile = Path.Combine(textFolder, "overlay-text.txt");
+                File.WriteAllText(textFile, string.Join("\n", item.FfmpegLines()), new UTF8Encoding(false));
+            }
 
             var font = FontCatalog.FindFile(item.FontFamily, item.Bold).Path
                        ?? FontCatalog.FindFile("Arial", item.Bold).Path
                        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
             var (x, y) = OverlayLayout.FfmpegPosition(item, shown);
 
-            filters.Add("drawtext=" + string.Join(":",
+            var options = new List<string>
+            {
                 "fontfile=" + Value(font.Replace('\\', '/')),
                 "textfile=" + Value(textFile.Replace('\\', '/')),
                 "fontsize=" + Value(OverlayLayout.Num(item.Size) + "*h/1080"),
@@ -229,9 +243,89 @@ public static class OverlayFilter
                 "bordercolor=0x" + item.OutlineColor.TrimStart('#'),
                 "text_align=" + item.Align switch { OverlayAlign.Center => "C", OverlayAlign.Right => "R", _ => "L" },
                 "x=" + Value(x),
-                "y=" + Value(y)));
+                "y=" + Value(y),
+            };
+            if (item is TimestampOverlay && timestampReload > 0)
+                options.Add("reload=" + timestampReload.ToString(CultureInfo.InvariantCulture));
+            filters.Add("drawtext=" + string.Join(":", options));
         }
         return string.Join(",", filters);
+    }
+
+    /// <summary>The date/time file in <paramref name="textFolder"/> (the weather is in it too).</summary>
+    public static string TimestampFile(string textFolder) => Path.Combine(textFolder, "overlay-datetime.txt");
+
+    /// <summary>The date/time file's size: always the same (see <see cref="WriteTimestampFile"/>).</summary>
+    private const int TimestampFileBytes = 4096;
+
+    private static readonly object WriteLock = new();
+
+    /// <summary>
+    /// Writes the date/time file, also while recording (new weather): FFmpeg then reads it again every few frames.
+    /// FFmpeg looks up the file's size and then reads that much, and stops with an error (ending the recording) if
+    /// the file was replaced or changed size in between. So it's written over in place and always has the same size,
+    /// filled up with an empty metadata lookup, which shows nothing. The worst a read in the middle of a write can
+    /// do is show mixed text until the next read, a couple of seconds later.
+    /// </summary>
+    public static void WriteTimestampFile(string textFolder, IReadOnlyList<string> lines)
+    {
+        var utf8 = new UTF8Encoding(false);
+        var text = string.Join("\n", lines);
+        int free = TimestampFileBytes - utf8.GetByteCount(text) - "%{metadata:}".Length;
+        if (free < 1) throw new InvalidOperationException("The date, time and weather are too long to show.");
+        var bytes = utf8.GetBytes(text + "%{metadata:" + new string('_', free) + "}");
+        var path = TimestampFile(textFolder);
+        lock (WriteLock)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    using var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                    file.Write(bytes);
+                    file.SetLength(bytes.Length);
+                    return;
+                }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 40)
+                {
+                    Thread.Sleep(25); // (another program has it for a moment)
+                }
+            }
+        }
+    }
+
+    private static readonly Dictionary<string, bool> ReloadTakesFrames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// How often (in frames) FFmpeg should read the date/time file again: every 50 frames (a couple of seconds),
+    /// or every frame with an older FFmpeg, whose reload can only be on or off. Until
+    /// <see cref="CheckReloadAsync"/> has looked at this FFmpeg, every frame (which works with all of them).
+    /// </summary>
+    public static int ReloadFrames(string ffmpeg)
+    {
+        lock (ReloadTakesFrames)
+            return ReloadTakesFrames.TryGetValue(ffmpeg, out var frames) && frames ? 50 : 1;
+    }
+
+    /// <summary>Finds out (once per FFmpeg) whether its drawtext reload takes a number of frames.</summary>
+    public static async Task CheckReloadAsync(string ffmpeg)
+    {
+        lock (ReloadTakesFrames)
+            if (ReloadTakesFrames.ContainsKey(ffmpeg)) return;
+        bool frames = false;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var output = await FfmpegRun.RunAsync(ffmpeg, ["-hide_banner", "-h", "filter=drawtext"], timeout.Token).ConfigureAwait(false);
+            var help = Encoding.UTF8.GetString(output.Stdout) + "\n" + output.Stderr;
+            frames = help.Split('\n').Any(line => line.TrimStart().StartsWith("reload", StringComparison.Ordinal)
+                                                  && line.Contains("<int>", StringComparison.Ordinal));
+        }
+        catch
+        {
+            // Couldn't tell: every frame
+        }
+        lock (ReloadTakesFrames) ReloadTakesFrames[ffmpeg] = frames;
     }
 
     /// <summary>

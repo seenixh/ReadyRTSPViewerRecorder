@@ -602,6 +602,171 @@
                                                     <local:OverlayStyleEditor DataContext="{Binding Timestamp}" />
                                                 </StackPanel>
 
+                                                <!-- The current weather, shown with the date and time in its look (see MainWindow.Weather.cs) -->
+                                                <TextBlock Style="{StaticResource PartTitle}" Text="Weather" />
+                                                <CheckBox x:Name="WeatherCheck" IsChecked="{Binding Timestamp.Weather.Enabled}">
+                                                    <TextBlock TextWrapping="Wrap" Text="Show the current weather with the date and time" />
+                                                </CheckBox>
+                                                <StackPanel IsEnabled="{Binding Timestamp.Weather.Enabled}">
+                                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Place (town or postal code)" />
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBox x:Name="WeatherSearchBox" KeyDown="WeatherSearchBox_KeyDown"
+                                                                 ToolTip="A town, city or postal code. To narrow it down, add the state or country after a comma, e.g. Springfield, Illinois" />
+                                                        <Button x:Name="WeatherFindButton" Grid.Column="1" Margin="8,0,0,0" Padding="14,4" Content="Find"
+                                                                Click="WeatherFind_Click" ToolTip="Look for the place" />
+                                                    </Grid>
+                                                    <ComboBox x:Name="WeatherPlacesCombo" Margin="0,8,0,0" HorizontalAlignment="Stretch" Visibility="Collapsed"
+                                                              SelectionChanged="WeatherPlacesCombo_SelectionChanged"
+                                                              ToolTip="The places found: choose the right one" />
+                                                    <TextBlock x:Name="WeatherSearchHint" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                                                    <TextBlock Style="{StaticResource Hint}" FontSize="13"
+                                                               Visibility="{Binding Timestamp.Weather.HasPlace, Converter={StaticResource BoolToVisibility}}">
+                                                        <Run Text="Weather for" />
+                                                        <Run Text="{Binding Timestamp.Weather.PlaceText, Mode=OneWay}" FontWeight="SemiBold"
+                                                             Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                    </TextBlock>
+
+                                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,4" Text="Where" />
+                                                    <ComboBox x:Name="WeatherSideCombo" HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.Weather.SideIndex}"
+                                                              ToolTip="Where the weather goes. It has the date and time's font, size and colors, and moves with it.">
+                                                        <ComboBoxItem Content="Right of the time" />
+                                                        <ComboBoxItem Content="Left of the time" />
+                                                        <ComboBoxItem Content="Below the date and time" />
+                                                        <ComboBoxItem Content="Above the date and time" />
+                                                    </ComboBox>
+
+                                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,2" Text="Weather (from Open-Meteo)" />
+                                                    <UniformGrid Columns="2">
+                                                        <UniformGrid.Resources>
+                                                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                                <Setter Property="Margin" Value="0,2,6,0" />
+                                                            </Style>
+                                                        </UniformGrid.Resources>
+                                                        <CheckBox Content="Temperature" IsChecked="{Binding Timestamp.Weather.ShowTemperature}"
+                                                                  ToolTip="The air temperature: 41°F" />
+                                                        <CheckBox Content="Conditions" IsChecked="{Binding Timestamp.Weather.ShowConditions}"
+                                                                  ToolTip="Clear, Partly cloudy, Fog, Light rain, Snow, Thunderstorm…" />
+                                                        <CheckBox Content="Feels like" IsChecked="{Binding Timestamp.Weather.ShowFeelsLike}"
+                                                                  ToolTip="How warm or cold it feels, with the wind and humidity: Feels like 36°F" />
+                                                        <CheckBox Content="Humidity" IsChecked="{Binding Timestamp.Weather.ShowHumidity}"
+                                                                  ToolTip="Relative humidity: Humidity 87%" />
+                                                        <CheckBox Content="Wind speed" IsChecked="{Binding Timestamp.Weather.ShowWindSpeed}"
+                                                                  ToolTip="Wind 12 mph" />
+                                                        <CheckBox Content="Wind direction" IsChecked="{Binding Timestamp.Weather.ShowWindDirection}"
+                                                                  ToolTip="Where the wind comes from: Wind 12 mph NW (with the speed) or Wind from NW" />
+                                                        <CheckBox Content="Wind gusts" IsChecked="{Binding Timestamp.Weather.ShowWindGusts}"
+                                                                  ToolTip="The strongest gusts: Gusts 20 mph" />
+                                                        <CheckBox Content="Cloud cover" IsChecked="{Binding Timestamp.Weather.ShowCloudCover}"
+                                                                  ToolTip="How much of the sky is covered: Clouds 75%" />
+                                                        <CheckBox Content="Precipitation" IsChecked="{Binding Timestamp.Weather.ShowPrecipitation}"
+                                                                  ToolTip="Rain, showers and snow together, in the last 15 minutes" />
+                                                        <CheckBox Content="Rain" IsChecked="{Binding Timestamp.Weather.ShowRain}"
+                                                                  ToolTip="Rain in the last 15 minutes" />
+                                                        <CheckBox Content="Showers" IsChecked="{Binding Timestamp.Weather.ShowShowers}"
+                                                                  ToolTip="Rain from showers in the last 15 minutes" />
+                                                        <CheckBox Content="Snowfall" IsChecked="{Binding Timestamp.Weather.ShowSnowfall}"
+                                                                  ToolTip="Snow in the last 15 minutes" />
+                                                        <CheckBox Content="Pressure" IsChecked="{Binding Timestamp.Weather.ShowPressure}"
+                                                                  ToolTip="Air pressure at sea level, as weather reports give it" />
+                                                        <CheckBox Content="Surface pressure" IsChecked="{Binding Timestamp.Weather.ShowSurfacePressure}"
+                                                                  ToolTip="Air pressure at the place itself (lower on high ground)" />
+                                                        <CheckBox Content="Day or night" IsChecked="{Binding Timestamp.Weather.ShowDayNight}"
+                                                                  ToolTip="Day between sunrise and sunset, Night otherwise" />
+                                                    </UniformGrid>
+
+                                                    <!-- Worked out on this PC from the place (Services/Sun.cs): no internet needed -->
+                                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,2" Text="Sun (worked out from the place)" />
+                                                    <Grid>
+                                                        <Grid.Resources>
+                                                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                                <Setter Property="Margin" Value="0,2,6,0" />
+                                                            </Style>
+                                                        </Grid.Resources>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <CheckBox Content="Light now" IsChecked="{Binding Timestamp.Weather.ShowSunPhase}"
+                                                                  ToolTip="The part of the day it is: Night, Astronomical dawn, Nautical dawn, Civil dawn, Day, Civil twilight, Nautical twilight or Astronomical twilight" />
+                                                        <CheckBox Grid.Column="1" Content="Daylight length" IsChecked="{Binding Timestamp.Weather.ShowDaylight}"
+                                                                  ToolTip="How long the sun is up today: Daylight 9h 08m" />
+                                                        <TextBlock Grid.Row="1" Style="{StaticResource TopLabel}" Margin="2,8,0,0" Text="Morning: when each starts" />
+                                                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource TopLabel}" Margin="2,8,0,0" Text="Evening: when each starts" />
+                                                        <StackPanel Grid.Row="2">
+                                                            <CheckBox Content="Astronomical dawn" IsChecked="{Binding Timestamp.Weather.ShowAstronomicalDawn}"
+                                                                      ToolTip="The sun comes up to 18° below the horizon: the end of the night. Astronomical dawn 5:32" />
+                                                            <CheckBox Content="Nautical dawn" IsChecked="{Binding Timestamp.Weather.ShowNauticalDawn}"
+                                                                      ToolTip="The sun comes up to 12° below the horizon: the horizon can be made out" />
+                                                            <CheckBox Content="Civil dawn" IsChecked="{Binding Timestamp.Weather.ShowCivilDawn}"
+                                                                      ToolTip="The sun comes up to 6° below the horizon: light enough to see outdoors" />
+                                                            <CheckBox Content="Sunrise" IsChecked="{Binding Timestamp.Weather.ShowSunrise}"
+                                                                      ToolTip="The top of the sun comes over the horizon" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Row="2" Grid.Column="1">
+                                                            <CheckBox Content="Sunset (civil twilight)" IsChecked="{Binding Timestamp.Weather.ShowSunset}"
+                                                                      ToolTip="The sun goes below the horizon and civil twilight starts. Sunset 4:21" />
+                                                            <CheckBox Content="Nautical twilight" IsChecked="{Binding Timestamp.Weather.ShowNauticalTwilight}"
+                                                                      ToolTip="The sun goes 6° below the horizon: the end of civil twilight" />
+                                                            <CheckBox Content="Astronomical twilight" IsChecked="{Binding Timestamp.Weather.ShowAstronomicalTwilight}"
+                                                                      ToolTip="The sun goes 12° below the horizon: the end of nautical twilight" />
+                                                            <CheckBox Content="Night" IsChecked="{Binding Timestamp.Weather.ShowNight}"
+                                                                      ToolTip="The sun goes 18° below the horizon: the end of astronomical twilight" />
+                                                        </StackPanel>
+                                                    </Grid>
+
+                                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,0" Text="Units" />
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="10" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Temperature" />
+                                                        <ComboBox Grid.Row="1" HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.Weather.TemperatureUnitIndex}">
+                                                            <ComboBoxItem Content="°C" />
+                                                            <ComboBoxItem Content="°F" />
+                                                        </ComboBox>
+                                                        <TextBlock Grid.Column="2" Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Wind" />
+                                                        <ComboBox Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.Weather.WindSpeedUnitIndex}">
+                                                            <ComboBoxItem Content="km/h" />
+                                                            <ComboBoxItem Content="m/s" />
+                                                            <ComboBoxItem Content="mph" />
+                                                            <ComboBoxItem Content="Knots" />
+                                                        </ComboBox>
+                                                        <TextBlock Grid.Row="2" Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Rain and snow" />
+                                                        <ComboBox Grid.Row="3" HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.Weather.PrecipitationUnitIndex}">
+                                                            <ComboBoxItem Content="mm (snow in cm)" />
+                                                            <ComboBoxItem Content="Inches" />
+                                                        </ComboBox>
+                                                        <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Pressure" />
+                                                        <ComboBox Grid.Row="3" Grid.Column="2" HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.Weather.PressureUnitIndex}">
+                                                            <ComboBoxItem Content="hPa" />
+                                                            <ComboBoxItem Content="inHg" />
+                                                        </ComboBox>
+                                                    </Grid>
+
+                                                    <TextBlock x:Name="WeatherStatusText" Style="{StaticResource Hint}" Margin="0,10,0,0" />
+                                                    <TextBlock Style="{StaticResource Hint}">
+                                                        <Run Text="The weather is for the place, updated every 15 minutes, not measured at the camera. Times are in this PC's time zone; a time the sun doesn't reach that day (far north or south) is left out." />
+                                                        <Hyperlink x:Name="OpenMeteoLink" Click="WeatherLink_Click">Weather data by Open-Meteo.com</Hyperlink><Run Text=" (free for non-commercial use); place search based on " /><Hyperlink x:Name="GeoNamesLink" Click="WeatherLink_Click">GeoNames</Hyperlink><Run Text="." />
+                                                    </TextBlock>
+                                                </StackPanel>
+
                                                 <TextBlock Style="{StaticResource PartTitle}" Text="Text" />
                                                 <CheckBox IsChecked="{Binding Text.Enabled}">
                                                     <TextBlock TextWrapping="Wrap" Text="Show your own text on the video" />

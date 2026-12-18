@@ -132,6 +132,7 @@ public partial class MainWindow : Window
         _detections.Finished += finished => Dispatcher.InvokeAsync(() => OnDetectionFinished(finished));
         LoadDetectionSettingsIntoUi();
         LoadActivitySettingsIntoUi();
+        SetUpWeather();
 
         _uiReady = true;
         OnOverlayChanged();
@@ -233,6 +234,8 @@ public partial class MainWindow : Window
         _overlaySaveTimer.Stop();
         _settings.Overlay.Changed -= OnOverlayChanged;
         PreviewOverlay.Settings = null;
+        _placeSearch?.Cancel();
+        _weather.Dispose();
         StopWebServerForExit();
         _detections.Dispose();
         _hotkey?.Dispose();
@@ -657,11 +660,15 @@ public partial class MainWindow : Window
 
         // The date/time and text overlay, drawn by FFmpeg (which means re-encoding the video).
         string? videoFilter = null;
+        int weatherReload = PrepareRecordingWeather(ffmpeg);
         if (_settings.Overlay.AppliesToRecordings)
         {
             try
             {
-                videoFilter = OverlayFilter.Build(_settings.Overlay, Path.Combine(AppSettings.SettingsFolder, "overlay"));
+                // With the weather, FFmpeg reads the date/time file again every few frames (the weather in it changes).
+                var overlayFolder = Path.Combine(AppSettings.SettingsFolder, "overlay");
+                videoFilter = OverlayFilter.Build(_settings.Overlay, overlayFolder, weatherReload);
+                if (videoFilter != null && weatherReload > 0) RecordingWeatherStarted(overlayFolder);
             }
             catch (Exception ex)
             {
@@ -1010,6 +1017,7 @@ public partial class MainWindow : Window
         if (_tick % 5 == 0) UpdateFreeSpace();
         if (_tick % 1800 == 0 && _settings.PruneEnabled) _ = RunPruneAsync(announce: false); // every 30 minutes
         if (_tick % 60 == 0) _ = RunSpaceCheckAsync(announce: false); // every minute
+        if (_tick % 10 == 0) WeatherTick();
 
         if (_previewPlaying && _tick % 2 == 0)
         {
@@ -1377,6 +1385,7 @@ public partial class MainWindow : Window
         _overlaySaveTimer.Start();
         PreviewOverlay.ShowText = _settings.Overlay.ShowOnLive;
         UpdateOverlayHint();
+        OnWeatherSettingsChanged();
     }
 
     private void UpdateOverlayHint()
@@ -1396,6 +1405,13 @@ public partial class MainWindow : Window
                 text += _recordingOptions?.VideoFilter != null
                     ? $" The current recording has it{(_recorder.VideoEncoder is { } enc ? $" (encoded with {FfmpegRecorder.DescribeEncoder(enc)})" : "")}; changes apply the next time you start recording."
                     : " The current recording started without it; it's added the next time you start recording.";
+                if (_recordingOptions?.VideoFilter != null)
+                {
+                    if (_recordingClockLines != null)
+                        text += " (The weather in it is kept up to date, and changes to what it shows apply within seconds.)";
+                    else if (overlay.Timestamp.IsShown && overlay.Timestamp.Weather.IsOn)
+                        text += " That includes the weather.";
+                }
             }
             else
             {

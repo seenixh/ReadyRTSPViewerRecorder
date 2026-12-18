@@ -194,6 +194,9 @@ public abstract class OverlayItem : ObservableSettings
     /// <summary>The same lines for FFmpeg's drawtext: your text escaped, the clock as %{localtime} expansions.</summary>
     public abstract IReadOnlyList<string> FfmpegLines();
 
+    /// <summary>Lines to leave room for when two blocks share a spot (can be more than are shown right now).</summary>
+    public virtual int LayoutLineCount() => PreviewLines(DateTime.Now).Count;
+
     /// <summary>On and with something to show.</summary>
     [JsonIgnore] public bool IsShown => Enabled && PreviewLines(DateTime.Now).Count > 0;
 
@@ -214,11 +217,31 @@ public sealed class TimestampOverlay : OverlayItem
 {
     private TimestampFormat _format;
     private bool _twoLines;
+    private WeatherOptions _weather = new();
+
+    /// <summary>Between the time and the weather when they share a line.</summary>
+    private const string WeatherGap = "   ";
 
     public TimestampOverlay()
     {
         Position = OverlayPosition.TopLeft;
+        _weather.PropertyChanged += OnWeatherChanged;
     }
+
+    /// <summary>The current weather, shown with the date and time (in the same font, size and colours).</summary>
+    public WeatherOptions Weather
+    {
+        get => _weather;
+        set
+        {
+            _weather.PropertyChanged -= OnWeatherChanged;
+            _weather = value ?? new WeatherOptions();
+            _weather.PropertyChanged += OnWeatherChanged;
+            OnPropertyChanged();
+        }
+    }
+
+    private void OnWeatherChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(Weather));
 
     public TimestampFormat Format
     {
@@ -253,7 +276,21 @@ public sealed class TimestampOverlay : OverlayItem
             return date.Length == 0 ? now.ToString(time, c) : now.ToString(date, c) + " " + now.ToString(time, c);
         }).ToList();
 
-    public override IReadOnlyList<string> PreviewLines(DateTime now)
+    public override IReadOnlyList<string> PreviewLines(DateTime now) =>
+        WithWeather(ClockLines(now), Weather.CurrentText(TwelveHour), Weather.Side);
+
+    public override IReadOnlyList<string> FfmpegLines() =>
+        WithWeather(ClockFfmpegLines(), WeatherFfmpegText(), Weather.Side);
+
+    /// <summary>A line for the weather above or below the time is counted even before the weather has come in.</summary>
+    public override int LayoutLineCount() =>
+        ClockLines(DateTime.Now).Count + (Weather.IsOn && Weather.Side is WeatherSide.Below or WeatherSide.Above ? 1 : 0);
+
+    /// <summary>The clock reads 02:05 PM, so the sun's times do too.</summary>
+    [JsonIgnore] public bool TwelveHour => Format == TimestampFormat.MonthDayYear12h;
+
+    /// <summary>The date and time alone.</summary>
+    public IReadOnlyList<string> ClockLines(DateTime now)
     {
         var (date, time, _, _) = Pattern(Format);
         var c = CultureInfo.InvariantCulture;
@@ -263,7 +300,8 @@ public sealed class TimestampOverlay : OverlayItem
             : [now.ToString(date, c) + " " + now.ToString(time, c)];
     }
 
-    public override IReadOnlyList<string> FfmpegLines()
+    /// <summary>The date and time alone, for FFmpeg.</summary>
+    public IReadOnlyList<string> ClockFfmpegLines()
     {
         var (_, _, date, time) = Pattern(Format);
         if (date.Length == 0) return [Clock(time)];
@@ -271,6 +309,35 @@ public sealed class TimestampOverlay : OverlayItem
 
         // Inside %{...} a colon separates arguments, so the ones in the format are escaped.
         static string Clock(string strftime) => "%{localtime:" + strftime.Replace(":", "\\:") + "}";
+    }
+
+    /// <summary>The weather line for FFmpeg (escaped), or null when there's none to show.</summary>
+    public string? WeatherFfmpegText() => Weather.CurrentText(TwelveHour) is { } text ? EscapeForDrawtext(text) : null;
+
+    /// <summary>
+    /// Puts the weather next to the time: at the end or start of the time's line (the last line), or on a line of
+    /// its own below or above the date and time.
+    /// </summary>
+    public static IReadOnlyList<string> WithWeather(IReadOnlyList<string> clock, string? weather, WeatherSide side)
+    {
+        if (string.IsNullOrEmpty(weather) || clock.Count == 0) return clock;
+        var lines = clock.ToList();
+        switch (side)
+        {
+            case WeatherSide.Left:
+                lines[^1] = weather + WeatherGap + lines[^1];
+                break;
+            case WeatherSide.Below:
+                lines.Add(weather);
+                break;
+            case WeatherSide.Above:
+                lines.Insert(0, weather);
+                break;
+            default:
+                lines[^1] += WeatherGap + weather;
+                break;
+        }
+        return lines;
     }
 
     // .NET patterns use the invariant culture so they match FFmpeg's strftime (C locale: English names, AM/PM).

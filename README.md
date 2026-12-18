@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.13.1-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.14.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.13.1-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.14.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -237,10 +237,35 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
 
 <img src="docs/settings-window.png" width="700" alt="The settings in a window of their own: Find a setting has found the settings with the word phone, and the first one, Send an alert to my phone on the Alerts card, is lit up">
 
-## Overlay (date, time and text on the video)
+## Overlay (date, time, weather and text on the video)
 
 - **Date and time:** pick a format (for example `2026-11-28 14:05:09` or `11/28/2026 02:05:09 PM`), on one
   line or with the date above the time.
+- **Weather:** the current weather with the date and time, for example
+  `11/28/2026 02:05:09 PM   41°F · Light rain · Sunset 4:21 PM`. It has the date and time's font, size and colors
+  and moves with it.
+  - **Place:** type a town, city or postal code and press **Find**. A state or country can follow a comma
+    (`Springfield, Illinois`). When several places match, the first is chosen and the others are in a list.
+  - **Where:** right or left of the time, or on its own line below or above the date and time.
+  - **Weather (from [Open-Meteo](https://open-meteo.com/), free, no account):** temperature, conditions
+    (Clear, Partly cloudy, Fog, Light rain, Snow, Thunderstorm…), feels like, humidity, wind speed, wind
+    direction, wind gusts, cloud cover, precipitation, rain, showers and snowfall (each over the last 15
+    minutes), pressure at sea level, surface pressure, and day or night. It's the weather for the place,
+    updated every 15 minutes, not measured at the camera. Without an update for over an hour (no internet),
+    it goes off the picture rather than stay there out of date.
+  - **Sun (worked out on this PC from the place, no internet needed):** the light now (Night, Astronomical
+    dawn, Nautical dawn, Civil dawn, Day, Civil twilight, Nautical twilight, Astronomical twilight), when
+    each starts today (astronomical, nautical and civil dawn, sunrise, sunset, nautical and astronomical
+    twilight, and night), and the daylight length. The times are in this PC's time zone and within a minute
+    of published times. A time the sun doesn't reach that day (far north or south) is left out.
+  - **Units:** °C or °F; km/h, m/s, mph or knots; mm (snow in cm) or inches; hPa or inHg. They start as
+    used where the PC is set up.
+  - In recordings, the weather changes as new weather comes in, and changes to what it shows apply within
+    seconds, without starting recording again. It costs almost nothing more: the video is already
+    re-encoded for the date and time.
+  - The line isn't wrapped: with many values chosen, put it below or above the date and time.
+  - Weather data by Open-Meteo.com (CC BY 4.0; the free service is for non-commercial use). Place search
+    based on GeoNames.
 - **Text:** your own text on one, two or three lines.
 - **Each one has its own settings:**
   - **Position:** any corner, the center of an edge, or the middle.
@@ -607,7 +632,7 @@ and works like a DVR for the current recording:
 ## How it behaves
 
 - **No re-encoding.** Video is copied exactly as the camera sends it, so CPU use is very low. The exception
-  is when the date/time or text overlay is added to recordings (see [Overlay](#overlay-date-time-and-text-on-the-video)).
+  is when the date/time or text overlay is added to recordings (see [Overlay](#overlay-date-time-weather-and-text-on-the-video)).
 - **No gaps between files.** A new file starts on the next keyframe after the interval, so each file can be
   a second or two longer than the length you set.
 - **Recording is independent of the preview.** It uses its own connection to the camera and keeps running if
