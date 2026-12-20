@@ -17,7 +17,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ![The main window: the stream address, a live preview of a front-door camera, the recording status, and the Settings tab with Find a setting and the Recording card](docs/main-window.jpg)
 
-![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath; the activity bar covers the last 6 hours of recordings with people and vehicle marks, and the Activity list shows a picture of each find](docs/viewer.jpg)
+![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath, its file name under the time; the activity bar covers the last 6 hours of recordings with grouped people and vehicle marks, the People, Vehicles and Animals toggles at its right, and the Activity list shows a close-up picture of each find; the controls end with full screen, Settings and close](docs/viewer.jpg)
 
 ![The web page in a browser: a city-street recording paused at a mark, the timeline with the marks, and the Activity list with a picture of each find and a button to save it as a clip](docs/web-page.jpg)
 
