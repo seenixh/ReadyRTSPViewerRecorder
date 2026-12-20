@@ -14,6 +14,7 @@ public sealed class ActivityItem : INotifyPropertyChanged
     private ImageSource? _picture;
     private string _pictureNote = "";
     private ClipState _clip;
+    private bool _watched;
 
     public ActivityItem(TimelineMark mark)
     {
@@ -77,6 +78,18 @@ public sealed class ActivityItem : INotifyPropertyChanged
 
     /// <summary>Being saved or saved: the buttons stay on the picture.</summary>
     public bool HasClip => _clip != ClipState.None;
+
+    /// <summary>Played to its end in the viewer, or marked watched (the list dims it and ticks it).</summary>
+    public bool Watched
+    {
+        get => _watched;
+        set
+        {
+            if (_watched == value) return;
+            _watched = value;
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>Where its clip was saved (Quick save).</summary>
     public string? ClipPath { get; private set; }

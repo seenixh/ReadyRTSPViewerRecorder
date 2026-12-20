@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.14.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.15.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.14.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.15.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -220,8 +220,8 @@ While recording, **Next file in** on the recording card counts down to the next 
 ## The Settings page
 
 Everything you can set is on the **Settings** tab beside the preview, in cards: **Recording**, **Delete old
-recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, **Web access**, **Performance** and
-**Updates**. Changes apply as you make them.
+recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, **Web access**, **Performance**,
+**Updates** and **Problems and logs**. Changes apply as you make them.
 
 - **Find a setting** (Ctrl+F): type a word or two, such as *phone* or *free space*, and the settings that have
   them are listed, with the card each is on. Enter or a click goes there, and the setting lights up for a
@@ -240,7 +240,8 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
 ## Overlay (date, time, weather and text on the video)
 
 - **Date and time:** pick a format (for example `2026-11-28 14:05:09` or `11/28/2026 02:05:09 PM`), on one
-  line or with the date above the time.
+  line or with the date above the time. With the 12-hour format, **Hour without a leading zero** shows
+  `2:05:09 PM` rather than `02:05:09 PM`.
 - **Weather:** the current weather with the date and time, for example
   `11/28/2026 02:05:09 PM   41°F · Light rain · Sunset 4:21 PM`. It has the date and time's font, size and colors
   and moves with it.
@@ -261,8 +262,9 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
   - **Units:** °C or °F; km/h, m/s, mph or knots; mm (snow in cm) or inches; hPa or inHg. They start as
     used where the PC is set up.
   - In recordings, the weather changes as new weather comes in, and changes to what it shows apply within
-    seconds, without starting recording again. It costs almost nothing more: the video is already
-    re-encoded for the date and time.
+    seconds, without starting recording again. That goes for turning it on while recording too, and for
+    changes to how the date and time read. It costs almost nothing more: the video is already re-encoded for
+    the date and time.
   - The line isn't wrapped: with many values chosen, put it below or above the date and time.
   - Weather data by Open-Meteo.com (CC BY 4.0; the free service is for non-commercial use). Place search
     based on GeoNames.
@@ -496,7 +498,8 @@ vehicle marks, the recordings list, playing any recording, jumping, frame by fra
 **Record** and **Stop**, and checking recordings for people and vehicles. The differences:
 
 - **Connection** (bottom left) changes the recording PC or its password, and has the Updates card (the
-  version, updates and links). Closing the viewer closes the app.
+  version, updates and links) and **Save logs…** and **Report a problem…** (see
+  [Problems and logs](#problems-and-logs)). Closing the viewer closes the app.
 - The recordings stay on the recording PC: there's no folder to open, and **Open in the default player** and
   **Show in folder** aren't there. Snapshots are saved in `Pictures\Ready RTSP Viewer` and clips in
   `Videos\Ready RTSP Viewer` on the viewer's PC (the recording PC makes the clip and sends it).
@@ -524,6 +527,10 @@ and works like a DVR for the current recording:
   movement. Move the mouse to bring them back. They stay up while the mouse is over them.
 - **Closing:** the **✕** button at the right end of the controls closes the viewer, including in full
   screen, where there's no title bar.
+- **Settings:** the gear button just left of **✕** opens the Settings page in a window of its own, in front
+  (or brings that window forward if it's open already), so you can change a setting without leaving the
+  viewer. Closing that window puts the page back in the main window. Ready RTSP Viewer (the viewer-only app)
+  has no gear: its settings are the Connection window, which **Connect** opens.
 - **Timeline:** covers the current recording, from when you pressed Record until now (or a longer period;
   see **Activity period** below). Drag or click it to
   replay any moment. Replay plays smoothly across the split files, and the badge switches between
@@ -537,16 +544,87 @@ and works like a DVR for the current recording:
   recordings in it haven't been checked yet, **Check N recordings** checks them, newest first. The choice
   stays until you change it or restart the app; **This recording** goes back to the current recording.
   A file played from the list that's older than the period shows on its own timeline.
-- **Marks:** hover over a mark for a card with a picture of what was found, what it was and when. The mark
-  under the mouse grows, so it's easy to pick out among its neighbours, and the card follows as you move
-  along the timeline. Where marks overlap, the card says how many more are there (a shorter period spreads
-  them out). The card stays open while the mouse moves up onto it: **Quick save** and **Adjust clip length**
-  under its text work as they do in the **Activity** list (below), and a click on the picture watches the
-  find. It closes a moment after the mouse leaves it. The picture can be turned off: untick **Show a picture
+- **Marks:** each find is a bar as long as it lasted. On a long period, finds too close together to tell
+  apart are drawn as one pill with their number, in their colours in proportion. The mouse needn't be right on
+  a mark: the nearest one within about 12 pixels is picked. Hover over a mark for a card with a picture of
+  what was found, what it was and when. The mark under the mouse grows, so it's easy to pick out among its
+  neighbours, and the card follows as you move along the timeline. Where there are several (a pill, or marks
+  on top of each other), the card says which one it shows (`2 of 5 here`), and ‹ › or the mouse wheel step
+  through them; a click on the mark watches the one the card shows, and a shorter period spreads them out.
+  The card stays open while the mouse moves up onto it. The icons under its text (hover over one
+  for what it does): **Quick save** and **Adjust clip length** work as they do in the **Activity** list
+  (below), then **Auto play newest to oldest** (◀) and **Auto play oldest to newest** (▶) start auto play
+  from that find (below). On a pill (or marks on top of each other), newest to oldest starts from the newest
+  of them, unless you stepped to another one with ‹ › or the wheel: then it starts from that one.
+  A click on the picture watches the find (a find you've watched says so). The card stays open while the mouse is on the mark or on the card,
+  also while recording moves the timeline along and in full screen (the controls stay up meanwhile), and
+  closes a moment after the mouse leaves. The picture can be turned off: untick **Show a picture
   when hovering over a mark** at the bottom of the activity period menu, or in a mark's right-click menu.
-- **Filter:** the button next to the activity period (**All** at first) shows only **People**, **Vehicles**
-  or **Animals**, or any two, on the timeline, in the Activity list and for ‹ / ›. The summary says how many
-  are hidden. **Show all** brings everything back. The choice is kept.
+- **Timeline views:** the button at the right end of the activity bar (it shows the view in use) opens a menu
+  of four ways to draw the finds; the choice is kept:
+  - **Grouped**: the bars described above, with finds close together sharing a numbered pill;
+  - **Ungrouped**: a bar for every find, even where they crowd each other;
+  - **Lines**: a thin line where each find starts, in its colour. The line under the mouse turns red;
+  - **Lines paged**: the lines, 40 finds at a time, newest first. With more than 40, page numbers under the
+    timeline (`‹ 1 2 3 ›`) go back through the older ones (› is older, ‹ newer), and the timeline shows a page's
+    part of it at a time, so its finds spread out: page 1 has the newest 40, from now back; page 2 the 40 before
+    them, carrying on back from where page 1 starts; and so on, the last page back to the start of the period.
+    Two pages meet midway between the older page's newest find and the newer page's oldest. The timeline's ends
+    show where the page starts and ends, and dragging or clicking it moves
+    within that part; while playing outside it (say, live), its handle waits at the end. Hover over a page
+    number for the finds and times on that page. Auto play, and a find picked in the Activity list, turn to the
+    page their find is on, and **Live** turns to page 1. The other views show the whole period again.
+- **Auto play:** right-click a mark and choose **Auto play forward** or **Auto play reverse**, or use the ◀ (newest
+  to oldest) and ▶ (oldest to newest) icons on its hover card; or **Auto play from the first not watched** (below), or **Resume auto play** (in the
+  same menus: where auto play was the last time, the same way, also after closing the app). The finds play one
+  after another, each from just before it starts to just after it ends: from that one on through the later
+  ones (forward) or back through the earlier ones (reverse). Finds that overlap play straight on. The stretch
+  playing lights up on the timeline. A bar, centered, shows a countdown of the time left in the find,
+  which one is playing of how many and which way (`Currently playing 4/34 · Reverse`), the day and time it was
+  recorded, what was found, and buttons:
+  - at its left edge, **Move** puts the bar at the top of the picture, or back at the bottom; the place is kept
+    until you move it again;
+  - left of the countdown: the left button goes to the older find and the right one to the newer, so going
+    forward they are **Back in queue** and **Next in queue**, and in reverse **Next in queue** and **Back in
+    queue** (hover over one for which it is); between them **pause / play**; then **Replay currently playing
+    clip** (from just before the find starts), and **Resume**, which goes back to where auto play was before this one (say, after closing it by mistake, or
+    where you left off last time), the same way, and on from there. If the timeline doesn't reach back that
+    far, it first shows a longer period;
+  - **Quick save** (saves the find while it plays on) and **Adjust clip length** (opens the **Save a clip**
+    window; auto play waits, paused, meanwhile);
+  - **Auto play controls only** hides the timeline and the other controls while auto play plays, leaving only
+    this bar at the bottom (in full screen too, also while the mouse is still). It stays that way, also for the
+    next auto play, until you click it again; when auto play ends, the timeline and the controls come back.
+    Meanwhile, double-click the picture to switch full screen;
+  - **Close** (×) ends auto play (so does **Live**, below);
+  - **Hide** (full screen only) takes the bar off the picture for now: it shows again with the controls when you
+    move the mouse, and only with them until you click the button again or the next auto play.
+
+  At the bottom, the bar sits at the top of the controls, which extends their dark background up in full screen.
+  In full screen, when the mouse is still and the controls hide, only what's playing stays across the bottom of
+  the picture: the countdown, which one it is, when it was recorded and what was found. The controls and the
+  whole bar come back when you move the mouse. At the top, it's a dark bar across the top of the picture.
+
+  Auto play is a mode of its own, which only **Close** or **Live** (its button, L or End: the live picture)
+  ends. Meanwhile the playback buttons under the timeline (back and forward, frame by frame, pause / play) are
+  greyed out and do nothing (hover over one and it says so, in bold), and so do their keys; Space pauses and
+  plays auto play, and Esc leaves full screen. A find you click on the timeline or in the Activity
+  list (or Ctrl+← / →) is where auto play goes on from. After the last find on the timeline (or if the live
+  picture takes over), it pauses there and the bar says **Done**; **Back in queue** or **Replay currently
+  playing clip** carries on.
+- **Watched finds:** a find counts as watched once it has played on to its end (by auto play or not; jumping
+  past it doesn't count). Watched finds are dimmed on the timeline and ticked **Watched** in the Activity list,
+  and the hover card says so. Right-click a mark (or a find in the Activity list) for **Mark as watched** or
+  **Mark as not watched**, and **All the finds on the timeline** to mark them all one way.
+  **Auto play from the first not watched** (in the same menus) plays forward from the oldest find on the
+  timeline you haven't watched. The app keeps which finds were watched (for a year) in `watched-finds.txt` in
+  its settings folder.
+- **People, Vehicles, Animals:** at the right of the bar above the timeline (left of the next-file countdown),
+  each in its colour. Click one to hide that kind from the timeline, the Activity list and ‹ / › (its dot
+  becomes a ring and its name is struck through), and again to show it. The summary says how many are hidden.
+  A kind detection isn't set to look for is greyed out. The choice is kept.
+- **Which recording:** while a find (or a recording from the list) plays, the recording's file name shows
+  under the date and time, at the left of the bar above the timeline.
 - **Pause** freezes the live picture. **Play** then carries on from that moment out of the recording, so
   nothing is missed. **Live** jumps back to the live stream.
 - **Back and forward buttons:** each jumps 10 seconds by default. Right-click either one to choose another
@@ -564,7 +642,9 @@ and works like a DVR for the current recording:
   start with (5 seconds before and after, or the extra time you chose to keep), and its tooltip shows the exact
   times. While it saves, the button turns; then a green tick stays by the find (click it to show the clip in
   its folder) and the status line names the clip. A find that has only just happened is saved once its last
-  seconds are recorded. Right-click a find for the same two choices. Show a longer
+  seconds are recorded. Right-click a find for the same two choices, and for auto play from the first not
+  watched and marking it watched or not (see **Watched finds** above).
+  Show a longer
   [activity period](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen) to see more.
 - **Clip:** saves part of the recordings as an MP4 of its own. Use the buttons on a find in the Activity
   list, or right-click a mark on the timeline (or a find) and choose **Quick save** or **Adjust clip
@@ -613,10 +693,10 @@ and works like a DVR for the current recording:
 
 | Key | Action |
 | --- | --- |
-| Space | Pause / play |
+| Space | Pause / play (during auto play, auto play's) |
 | ← / → | Back / forward 10 seconds or your chosen length (hold Shift for 1 minute) |
 | , / . | Previous / next frame |
-| L or End | Go to live |
+| L or End | Go to live (during auto play, this closes it) |
 | Home | Start of the recording |
 | Ctrl+← / Ctrl+→ | Previous / next person or vehicle |
 | Ctrl+R | Start / stop recording |
@@ -625,7 +705,7 @@ and works like a DVR for the current recording:
 | M | Mute |
 | ↑ / ↓ | Volume |
 | F11 or F (or double-click) | Full screen |
-| Esc | Cancel a clip being marked, leave full screen, or close the viewer |
+| Esc | Cancel a clip being marked, leave full screen, or close the viewer (not during auto play: its × ends it) |
 | Ctrl+Shift+V (or your shortcut) | Close the viewer, or bring it to the front if it's behind |
 | Ctrl+Shift+F (or your shortcut) | Full screen; in full screen, close the viewer |
 
@@ -656,8 +736,27 @@ and works like a DVR for the current recording:
 Settings are saved in `%AppData%\RtspRecorder\settings.json`. To keep separate settings, for example one
 copy per camera, set the `RTSPRECORDER_SETTINGS_DIR` environment variable to another folder before
 starting the app. The URL and password are encrypted for your
-Windows account. A daily log is written to `%AppData%\RtspRecorder\logs`, and logs older than 30 days are
-deleted automatically.
+Windows account.
+
+### Problems and logs
+
+The app keeps a daily log in `%AppData%\RtspRecorder\logs` (`RtspRecorder_<date>.log`; logs older than 30
+days are deleted by themselves). Each line is marked `[Info]`, `[Warning]` (something didn't work, such as a
+camera that can't be reached or a weather update that failed) or `[Error]` (an error inside the app, with its
+details). Crashes are written there too, and the first line each time names the app's version and Windows.
+
+- **Save logs…** (on the **Log** tab and on the **Problems and logs** card in Settings) puts what a report
+  needs into one text file, saved where you choose (the desktop the first time, then the folder you used
+  last): the version, the Windows version, how the app is set up (recording, overlay, encoder, weather,
+  detection, alerts, web access, updates; nothing personal), the last 7 days of the log and the logs of the
+  last updates. Under the button it then says where it went, with a **Show in folder** link.
+- **Report a problem…** saves the logs the same way and opens a new issue on GitHub with the version and
+  Windows filled in; drag the saved file into it.
+- **Nothing personal is kept:** your user name and this PC's name, the home folder in paths
+  (`C:\Users\<name>` becomes `%USERPROFILE%`), email addresses, IP addresses (IPv4 and IPv6, such as the
+  address of a browser that signed in to the web page), the camera's address and any
+  login in it, the place chosen for the weather and its coordinates are masked as each line is written, and
+  again when the file is saved.
 
 ## Building from source
 
@@ -668,6 +767,12 @@ dotnet publish -c Release -o ..\publish
 
 This needs the .NET 10 SDK. The project uses WPF with the Fluent theme, LibVLCSharp for the preview, and
 FFmpeg's segment muxer for recording. The recording logic is in `Services\FfmpegRecorder.cs`.
+
+The log's masking of personal details has tests (xUnit), for what must be masked and what must stay:
+
+```powershell
+dotnet test RtspRecorder.Tests
+```
 
 To build the installer (needs Inno Setup 6, `winget install JRSoftware.InnoSetup`):
 

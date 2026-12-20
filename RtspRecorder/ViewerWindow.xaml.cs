@@ -178,8 +178,9 @@ public partial class ViewerWindow : Window
         _range = main.ActivityRange;
         RangeButton.ContextMenu = BuildRangeMenu();
         UpdateRangeUi();
-        KindsButton.ContextMenu = BuildKindsMenu();
+        BuildKindToggles();
         UpdateKindsUi();
+        SettingsButton.Visibility = main.HasSettings ? Visibility.Visible : Visibility.Collapsed;
 
         TimelineSlider.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => _dragging = true));
         TimelineSlider.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) =>
@@ -211,7 +212,8 @@ public partial class ViewerWindow : Window
         _host.StreamStateChanged += OnStreamStateChanged;
         _host.DetectionsChanged += OnDetectionsChanged;
         _host.StatusMessage += ShowStatus;
-        Marks.MarkClicked += JumpTo;
+        Marks.MarkClicked += JumpTo; // (during auto play, it goes on from there)
+        Marks.View = _host.Settings.ViewerTimelineView;
         SetUpActivity();
         Loaded += OnLoaded;
     }
@@ -259,6 +261,7 @@ public partial class ViewerWindow : Window
         _hideControlsTimer.Stop();
         _host.StreamStateChanged -= OnStreamStateChanged;
         _host.DetectionsChanged -= OnDetectionsChanged;
+        WatchedFinds.Changed -= OnWatchedChanged;
         _host.StatusMessage -= ShowStatus;
         _host.FolderFiles.CollectionChanged -= OnFolderFilesChanged;
         FilesListBox.ItemsSource = null;
@@ -428,6 +431,25 @@ public partial class ViewerWindow : Window
     /// </summary>
     private (DateTime Start, DateTime End)? Timeline() =>
         RangeShown ? RangeWindow() : _mode == Mode.File ? FileTimeline() : RecordingTimeline();
+
+    /// <summary>
+    /// What the slider and the activity bar show: the timeline, or in Lines paged (with more than one page) only the
+    /// page's part of it, zoomed in so its finds spread out: the pages follow on from each other, the first from the
+    /// timeline's start and the last to its end (worked out with the finds, in <see cref="UpdateDetectionMarks"/>).
+    /// </summary>
+    private (DateTime Start, DateTime End)? ShownTimeline() => Shown(Timeline());
+
+    private (DateTime Start, DateTime End)? Shown((DateTime Start, DateTime End)? timeline)
+    {
+        if (timeline is not { } t || _zoom is not { } zoom) return timeline;
+        var start = zoom.Start is { } from && from > t.Start ? from : t.Start;
+        var end = zoom.End is { } to && to < t.End ? to : t.End;
+        return end > start ? (start, end) : t;
+    }
+
+    /// <summary>Lines paged: the page's part of the timeline, which the slider and the activity bar show (null: all of
+    /// it). A null end is the timeline's own (the first page starts with it, the last ends with it: "Now").</summary>
+    private (DateTime? Start, DateTime? End)? _zoom;
 
     /// <summary>The timeline covers the chosen period (a file played from the list has to be in it).</summary>
     private bool RangeShown => _range != null && (_mode != Mode.File || _replayFile == null || FileInRange(_replayFile));
@@ -788,7 +810,7 @@ public partial class ViewerWindow : Window
 
     private void SeekToSlider()
     {
-        var timeline = Timeline();
+        var timeline = ShownTimeline();
         if (timeline is null) return;
         SeekTo(timeline.Value.Start + TimeSpan.FromSeconds(TimelineSlider.Value));
     }
@@ -1160,8 +1182,35 @@ public partial class ViewerWindow : Window
     {
         BackAmountText.Text = ShortStep(_backStep);
         ForwardAmountText.Text = ShortStep(_forwardStep);
-        BackButton.ToolTip = $"Back {LongStep(_backStep)} (←, Shift+← for 1 minute). Right-click to change.";
-        ForwardButton.ToolTip = $"Forward {LongStep(_forwardStep)} (→, Shift+→ for 1 minute). Right-click to change.";
+        SetSeekTip(BackButton, $"Back {LongStep(_backStep)} (←, Shift+← for 1 minute). Right-click to change.");
+        SetSeekTip(ForwardButton, $"Forward {LongStep(_forwardStep)} (→, Shift+→ for 1 minute). Right-click to change.");
+    }
+
+    // During auto play the playback buttons (greyed out) say why, in bold, when the mouse is on them; their own
+    // tooltips come back after (kept meanwhile)
+    private bool _seekTipsAuto;
+    private readonly Dictionary<Button, object?> _seekTips = [];
+
+    private void UpdateSeekTips(bool auto)
+    {
+        if (auto == _seekTipsAuto) return;
+        _seekTipsAuto = auto;
+        foreach (var button in new[] { BackButton, PrevFrameButton, PlayPauseButton, NextFrameButton, ForwardButton })
+        {
+            if (auto)
+            {
+                _seekTips[button] = button.ToolTip;
+                button.ToolTip = new ToolTip { Content = "Playback buttons disabled during auto play mode.", FontWeight = FontWeights.Bold };
+            }
+            else button.ToolTip = _seekTips.GetValueOrDefault(button);
+            ToolTipService.SetShowOnDisabled(button, auto);
+        }
+    }
+
+    private void SetSeekTip(Button button, string tip)
+    {
+        if (_seekTipsAuto) _seekTips[button] = tip;
+        else button.ToolTip = tip;
     }
 
     private static string ShortStep(TimeSpan t)
@@ -1304,75 +1353,53 @@ public partial class ViewerWindow : Window
         UpdateDetectionMarks(Timeline());
     }
 
-    private void KindsButton_Click(object sender, RoutedEventArgs e)
-    {
-        var menu = KindsButton.ContextMenu;
-        menu.PlacementTarget = KindsButton;
-        menu.Placement = PlacementMode.Bottom;
-        menu.IsOpen = true;
-    }
 
-    /// <summary>A tick for each kind (it stays open, to change more than one), and Show all.</summary>
-    private ContextMenu BuildKindsMenu()
+    private readonly List<(Button Button, System.Windows.Shapes.Ellipse Dot, TextBlock Label, DetectionCategory Kind, string Name)> _kindToggles = [];
+
+    /// <summary>People, Vehicles, Animals (left of the next-file countdown), each in its colour: a click shows or hides
+    /// that kind on the timeline and in the Activity list (kept).</summary>
+    private void BuildKindToggles()
     {
-        var menu = new ContextMenu();
-        menu.Items.Add(new MenuItem { Header = "Show on the timeline", IsEnabled = false });
-        var entries = new List<(MenuItem Item, TextBlock Label, DetectionCategory Kind, string Name)>();
         foreach (var (kind, name) in Kinds)
         {
-            var label = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center };
             var dot = new System.Windows.Shapes.Ellipse
             {
-                Width = 9, Height = 9, Fill = TimelineMarks.BrushFor(kind), Margin = new Thickness(0, 0, 8, 0),
-                VerticalAlignment = VerticalAlignment.Center,
+                Width = 9, Height = 9, StrokeThickness = 1.5, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
             };
-            var item = new MenuItem
+            var label = new TextBlock { Text = name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            var button = new Button
             {
-                Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, label } },
-                IsCheckable = true, StaysOpenOnClick = true,
+                Style = (Style)FindResource("PanelButton"), Height = 28, Padding = new Thickness(8, 0, 8, 0),
+                Margin = new Thickness(KindsPanel.Children.Count == 0 ? 0 : 4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, label } },
             };
-            item.Click += (_, _) => SetViewerShows(kind, item.IsChecked);
-            menu.Items.Add(item);
-            entries.Add((item, label, kind, name));
+            ToolTipService.SetShowOnDisabled(button, true);
+            System.Windows.Automation.AutomationProperties.SetName(button, name);
+            button.Click += (_, _) => SetViewerShows(kind, !ViewerShows(kind));
+            KindsPanel.Children.Add(button);
+            _kindToggles.Add((button, dot, label, kind, name));
         }
-        menu.Items.Add(new Separator());
-        var all = new MenuItem { Header = "Show all" };
-        all.Click += (_, _) =>
-        {
-            _host.Settings.ViewerShowPeople = _host.Settings.ViewerShowVehicles = _host.Settings.ViewerShowAnimals = true;
-            _host.Settings.Save();
-            UpdateKindsUi();
-            UpdateDetectionMarks(Timeline());
-        };
-        menu.Items.Add(all);
-
-        menu.Opened += (_, _) =>
-        {
-            Menu_Opened(menu, new RoutedEventArgs());
-            foreach (var (item, label, kind, name) in entries)
-            {
-                // A kind that isn't marked at all (detection is set not to) can't be shown
-                bool marked = _host.Shows(kind);
-                item.IsEnabled = marked;
-                item.IsChecked = marked && ViewerShows(kind);
-                label.Text = marked ? name : name + " (not marked)";
-            }
-        };
-        menu.Closed += (_, _) => Menu_Closed(menu, new RoutedEventArgs());
-        return menu;
     }
 
-    /// <summary>The filter button says what's shown: "All", "People and vehicles", "None" …</summary>
+    /// <summary>Each kind's toggle: shown (a filled dot), hidden (a ring, dimmed), or not marked at all (detection is
+    /// set not to: it can't be shown).</summary>
     private void UpdateKindsUi()
     {
-        var marked = Kinds.Where(k => _host.Shows(k.Kind)).ToList();
-        var shown = marked.Where(k => ViewerShows(k.Kind)).Select(k => k.Name).ToList();
-        string text = shown.Count == marked.Count ? "All"
-            : shown.Count == 0 ? "None"
-            : shown.Count == 1 ? shown[0]
-            : string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[^1].ToLowerInvariant();
-        if (shown.Count > 1) text = text[0] + text[1..].ToLowerInvariant();
-        if (KindsText.Text != text) KindsText.Text = text;
+        foreach (var (button, dot, label, kind, name) in _kindToggles)
+        {
+            bool marked = _host.Shows(kind), shown = marked && ViewerShows(kind);
+            var colour = TimelineMarks.BrushFor(kind);
+            dot.Fill = shown ? colour : null;
+            dot.Stroke = colour;
+            label.TextDecorations = marked && !shown ? TextDecorations.Strikethrough : null;
+            ((UIElement)button.Content).Opacity = shown ? 1 : marked ? 0.55 : 0.35;
+            button.IsEnabled = marked;
+            string lower = name.ToLowerInvariant();
+            button.ToolTip = !marked ? $"{name} aren't marked: detection is set not to look for {lower} (Settings, Detection)."
+                : shown ? $"{name} show on the timeline and in the Activity list. Click to hide them."
+                : $"{name} are hidden from the timeline and the Activity list. Click to show them.";
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, !marked ? "not marked" : shown ? "shown" : "hidden");
+        }
     }
 
     // ------------------------------------------------------------------ recordings list
@@ -1409,6 +1436,7 @@ public partial class ViewerWindow : Window
         {
             WindowedFilesHost.Visibility = _filesOpen ? Visibility.Visible : Visibility.Collapsed;
         }
+        PlaceAutoPlayBar(); // (at the top, it keeps clear of the full-screen list)
     }
 
     private void ControlPanel_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -1533,9 +1561,21 @@ public partial class ViewerWindow : Window
                 }
             }
         }
-        _marks = marks.OrderBy(m => m.Start).ToList();
+        var sorted = marks.OrderBy(m => m.Start).ToList();
+        // Lines paged: the slider and the bar show only the stretch of the page's finds, the marks placed along it
+        _zoom = timeline != null ? PageStretch(sorted) : null;
+        if (_zoom != null && Shown(timeline) is { } zoom)
+        {
+            double length = Math.Max(1, (zoom.End - zoom.Start).TotalSeconds);
+            sorted = [.. sorted.Select(m => m with
+            {
+                From = (m.Start - zoom.Start).TotalSeconds / length, To = (m.End - zoom.Start).TotalSeconds / length,
+            })];
+        }
+        _marks = sorted;
         Marks.Marks = _marks;
         Marks.Visibility = timeline != null ? Visibility.Visible : Visibility.Hidden;
+        UpdateViewButton();
         LineUpMarksWithSlider();
 
         if (toLoad.Count > 0) PreloadDetections(toLoad);
@@ -1612,14 +1652,53 @@ public partial class ViewerWindow : Window
         }
     }
 
+    /// <summary>
+    /// Lines paged with more than one page: the page's part of the timeline. The pages go back from the newest finds:
+    /// the first ends with the timeline ("Now"), the last starts with it (null ends), and in between each page carries
+    /// on back from where the one before it starts. Two pages meet midway between the older one's newest find (its
+    /// end) and the newer one's oldest find (midway between their starts if they overlap). Null otherwise (another
+    /// view, or all the finds on one page: the whole timeline).
+    /// </summary>
+    private (DateTime? Start, DateTime? End)? PageStretch(List<TimelineMark> finds)
+    {
+        int size = TimelineMarks.PageSize, pages = (finds.Count + size - 1) / size;
+        if (Marks.View != TimelineView.LinesPaged || pages < 2) return null;
+        var newest = TimelineMarks.NewestFirst(finds).ToList(); // (the pages' order)
+        int page = Math.Clamp(Marks.Page, 0, pages - 1);
+        return (page == pages - 1 ? null : Meet((page + 1) * size), page == 0 ? null : Meet(page * size));
+
+        // Where the page starting (newest first) with the find at [older] meets the newer page before it
+        DateTime Meet(int older)
+        {
+            var newer = newest[older - 1].Start;                         // the newer page's oldest find
+            var olderEnd = newest.Skip(older).Take(size).Max(m => m.End); // the older page's, ending last
+            var from = olderEnd <= newer ? olderEnd : newest[older].Start;
+            return from + (newer - from) / 2;
+        }
+    }
+
+    /// <summary>Watching a find starts this long before it.</summary>
+    private static readonly TimeSpan WatchLead = TimeSpan.FromSeconds(2);
+
     /// <summary>Watch from just before a person / vehicle appeared.</summary>
     private void JumpTo(TimelineMark mark)
     {
-        var target = mark.Start - TimeSpan.FromSeconds(2);
+        if (AutoPlaying)
+        {
+            AutoPlayGoTo(mark);
+            return;
+        }
+        ShowPageOf(mark); // (Lines paged: the page it's on)
+        SeekToMark(mark);
+        ShowStatus(TimelineMarks.Summary(mark));
+    }
+
+    private void SeekToMark(TimelineMark mark)
+    {
+        var target = mark.Start - WatchLead;
         if (RangeShown) SeekInRange(target, stayBehindLive: true);
         else if (_mode == Mode.File) SeekInFile(target);
         else SeekInRecording(target, stayBehindLive: true);
-        ShowStatus(TimelineMarks.Summary(mark));
     }
 
     private void JumpToEvent(bool next)
@@ -1759,6 +1838,8 @@ public partial class ViewerWindow : Window
     {
         _tick++;
         CheckPlayerState();
+        AutoPlayTick();
+        WatchTick();
 
         if (_mode == Mode.File && _startedGeneration == _generation && _fileLengthMs <= 0)
         {
@@ -1778,7 +1859,9 @@ public partial class ViewerWindow : Window
 
     private void UpdateUi()
     {
-        var timeline = Timeline();
+        var whole = Timeline();
+        var timeline = Shown(whole); // (Lines paged: the page's stretch)
+        bool zoomed = timeline != whole;
         UpdateClipSpan(timeline);
         bool recording = _host.IsRecording;
         bool range = RangeShown;
@@ -1794,29 +1877,35 @@ public partial class ViewerWindow : Window
                 : recording
                     ? "Waiting for the recording to start…"
                     : "Start recording to be able to rewind and replay.";
-        TimelineSlider.ToolTip = range
+        TimelineSlider.ToolTip = zoomed
+            ? "Drag or click to move through this page's part of the timeline (Lines paged shows the timeline a page at a time)."
+            : range
             ? $"Drag or click to move through the recordings of the {RangeName(_range)}."
             : _mode == Mode.File
                 ? "Drag or click to move through this recording."
                 : "Drag or click to rewind through the current recording.";
 
-        if (timeline is { } t)
+        if (timeline is { } t && whole is { } w)
         {
             var position = CurrentPosition();
-            if (position < t.Start) position = t.Start;
-            if (position > t.End) position = t.End;
+            if (position < w.Start) position = w.Start;
+            if (position > w.End) position = w.End;
+            var onSlider = position < t.Start ? t.Start : position > t.End ? t.End : position; // (zoomed: at its end if outside)
 
             if (!_dragging)
             {
                 _updatingSlider = true;
                 TimelineSlider.Maximum = (t.End - t.Start).TotalSeconds;
-                TimelineSlider.Value = (position - t.Start).TotalSeconds;
+                TimelineSlider.Value = (onSlider - t.Start).TotalSeconds;
                 _updatingSlider = false;
             }
             // A period of a day or more starts on another day.
             StartTimeText.Text = t.Start.ToString(range && _range >= TimeSpan.FromDays(1) ? "ddd HH:mm" : "HH:mm:ss");
             EndTimeText.Text = range || (recording && _mode != Mode.File) ? "Now" : t.End.ToString("HH:mm:ss");
-            if (!_dragging) PositionText.Text = DescribePosition(position, t);
+            // Lines paged: where the page starts and ends, where that's not the timeline's own start or end
+            if (zoomed && _zoom?.Start != null) StartTimeText.Text = t.Start.ToString(t.Start.Date == DateTime.Today ? "HH:mm:ss" : "ddd HH:mm");
+            if (zoomed && _zoom?.End != null) EndTimeText.Text = t.End.ToString(t.End.Date == DateTime.Today ? "HH:mm:ss" : "ddd HH:mm");
+            if (!_dragging) PositionText.Text = DescribePosition(position, w);
         }
         else
         {
@@ -1873,12 +1962,16 @@ public partial class ViewerWindow : Window
         bool playingFile = _mode != Mode.Live;
         bool showingPause = playingFile ? !_replayPaused && !_replayEnded : _liveFrozenAt == null;
         PlayPauseIcon.Text = showingPause ? "\uE769" : "\uE768";
-        PlayPauseButton.IsEnabled = playingFile || _livePlaying || _liveFrozenAt != null;
-        BackButton.IsEnabled = playingFile || RecordingTimeline() != null || (range && !rangeEmpty);
-        ForwardButton.IsEnabled = playingFile;
+        // (greyed out during auto play: it has its own buttons, on its bar)
+        bool auto = AutoPlaying;
+        PlayPauseButton.IsEnabled = !auto && (playingFile || _livePlaying || _liveFrozenAt != null);
+        BackButton.IsEnabled = !auto && (playingFile || RecordingTimeline() != null || (range && !rangeEmpty));
+        ForwardButton.IsEnabled = !auto && playingFile;
         bool canStep = playingFile ? !_replayEnded : _livePlaying || _liveFrozenAt != null;
-        NextFrameButton.IsEnabled = canStep;
-        PrevFrameButton.IsEnabled = canStep && (playingFile || (recording && RecordingTimeline() != null));
+        NextFrameButton.IsEnabled = !auto && canStep;
+        PrevFrameButton.IsEnabled = !auto && canStep && (playingFile || (recording && RecordingTimeline() != null));
+        UpdateSeekTips(auto);
+        UpdateFileName();
         LiveButton.IsEnabled = connected && (playingFile || _liveFrozenAt != null || !_livePlaying);
         SnapshotButton.IsEnabled = PictureShowing;
 
@@ -1888,7 +1981,16 @@ public partial class ViewerWindow : Window
         LiveOverlay.ShowText = liveShowing && overlay.ShowOnLive;
         LiveOverlay.FixedTime = _liveFrozenAt;
 
-        UpdateDetectionMarks(timeline);
+        UpdateDetectionMarks(whole);
+    }
+
+    /// <summary>The recording a find (or a file from the list) plays from: its name under the date, on the left.</summary>
+    private void UpdateFileName()
+    {
+        string? name = _mode == Mode.File ? _replayFile?.FileName : null;
+        if (FileNameText.Text != (name ?? "")) FileNameText.Text = name ?? "";
+        FileNameText.Visibility = name != null ? Visibility.Visible : Visibility.Collapsed;
+        FileNameText.ToolTip = name != null ? $"Playing from the recording {name}" : null;
     }
 
     private string DescribePosition(DateTime position, (DateTime Start, DateTime End)? timeline)
@@ -1910,7 +2012,7 @@ public partial class ViewerWindow : Window
             text = position.ToString(position.Date == DateTime.Today ? clock : "ddd d MMM  " + clock);
             // (Of the file itself, also when the timeline covers a longer period.)
             if (FileTimeline() is { } ft) text += $"  ·  {Format.Duration(position - ft.Start)} of {Format.Duration(ft.End - ft.Start)}";
-            if (_replayFile != null) text += $"  ·  {_replayFile.FileName}";
+            // (the recording's name: on its own line under this, FileNameText)
         }
         else
         {
@@ -2083,6 +2185,7 @@ public partial class ViewerWindow : Window
             WindowedFilesHost.Child = null;
             OverlayFilesHost.Background = OverlayBarBrush();
             OverlayFilesHost.Child = FilesPanel;
+            OverlayAutoPlayHost.Background = OverlayBarBrush();
             UpdateFilesPanel();
             ShowControlsForAWhile();
         }
@@ -2105,6 +2208,7 @@ public partial class ViewerWindow : Window
             UpdateFilesPanel();
             OverlayRoot.Cursor = null;
         }
+        PlaceAutoPlayBar();
         FullscreenIcon.Text = _fullscreen ? "\uE73F" : "\uE740";
         FullscreenButton.ToolTip = _fullscreen ? "Leave full screen (Esc)" : "Full screen (F11 or F, Esc to leave)";
     }
@@ -2127,16 +2231,24 @@ public partial class ViewerWindow : Window
             OverlayPanelHost.Visibility = Visibility.Visible;
             OverlayRoot.Cursor = null;
             _controlsHidden = false;
+            _autoBarSuppressed = false; // (a hidden auto play bar comes up with the controls)
             UpdateFilesPanel();
+            PlaceAutoPlayBar();
         }
         _hideControlsTimer.Stop();
         if (_fullscreen) _hideControlsTimer.Start();
     }
 
-    /// <summary>The mouse is somewhere on the control panel or the recordings list (buttons or the space between them).</summary>
+    /// <summary>
+    /// The mouse is somewhere on the control panel or the recordings list (buttons or the space between them), or on
+    /// the timeline's hover card (a popup of its own, over the picture).
+    /// </summary>
     private bool MouseOnPanels =>
         (OverlayPanelHost.IsVisible && OverlayPanelHost.IsMouseOver) ||
-        (OverlayFilesHost.IsVisible && OverlayFilesHost.IsMouseOver);
+        (OverlayFilesHost.IsVisible && OverlayFilesHost.IsMouseOver) ||
+        (OverlayAutoPlayHost.IsVisible && OverlayAutoPlayHost.IsMouseOver) ||
+        (OverlayAutoPlayTopHost.IsVisible && OverlayAutoPlayTopHost.IsMouseOver) ||
+        Marks.MouseOnCard;
 
     private void TryHideControls()
     {
@@ -2153,6 +2265,7 @@ public partial class ViewerWindow : Window
         OverlayPanelHost.Visibility = Visibility.Collapsed;
         _controlsHidden = true;
         UpdateFilesPanel();
+        PlaceAutoPlayBar();
         OverlayRoot.Cursor = Cursors.None;
     }
 
@@ -2205,7 +2318,7 @@ public partial class ViewerWindow : Window
             UndoClickPause(); // the first click of the double-click paused or played: put that back
             ToggleFullscreen();
         }
-        else if (e.ClickCount == 1 && _host.Settings.ViewerClickToPause)
+        else if (e.ClickCount == 1 && _host.Settings.ViewerClickToPause && _autoDone == null) // (auto play done: it waits)
         {
             e.Handled = true;
             ClickPause();
@@ -2277,6 +2390,11 @@ public partial class ViewerWindow : Window
     private void HandleKey(KeyEventArgs e)
     {
         if (e.Handled) return;
+        if (AutoPlayKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
         var mods = Keyboard.Modifiers;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool none = mods == ModifierKeys.None;
@@ -2314,10 +2432,27 @@ public partial class ViewerWindow : Window
         if (_fullscreen && IsLoaded) ShowControlsForAWhile();
     }
 
+    /// <summary>
+    /// Live (its button, L or End): the live picture. It closes auto play (Resume goes back to it), and in Lines paged
+    /// turns to page 1, the newest finds, where now is.
+    /// </summary>
     private void GoLiveIfConnected()
     {
-        if (_host.IsConnected) GoLive();
-        else ShowStatus(_host.IsRemote ? "The live picture isn't available right now." : "Not connected. Click Connect to watch live.");
+        if (!_host.IsConnected)
+        {
+            ShowStatus(_host.IsRemote ? "The live picture isn't available right now." : "Not connected. Click Connect to watch live.");
+            return;
+        }
+        bool closing = AutoPlaying;
+        if (closing) StopAutoPlay();
+        GoLive();
+        if (Marks.View == TimelineView.LinesPaged && Marks.Page != 0)
+        {
+            Marks.Page = 0;
+            Rezoom();
+            if (Updater.SeparateCopy) _host.Log($"Test: live: page 1 of {Marks.PageCount} shown.");
+        }
+        if (closing) ShowStatus("Auto play closed for the live picture. Resume auto play (a find's right-click menu) goes back to where it was.");
     }
 
     private void ToggleMute()
@@ -2330,7 +2465,7 @@ public partial class ViewerWindow : Window
     private void TimelineSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_updatingSlider || !IsLoaded) return;
-        var timeline = Timeline();
+        var timeline = ShownTimeline();
         if (timeline is null) return;
 
         var target = timeline.Value.Start + TimeSpan.FromSeconds(TimelineSlider.Value);
@@ -2368,6 +2503,8 @@ public partial class ViewerWindow : Window
     private void FullscreenButton_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void SettingsButton_Click(object sender, RoutedEventArgs e) => _host.OpenSettings();
 
     private void MuteToggle_Click(object sender, RoutedEventArgs e)
     {

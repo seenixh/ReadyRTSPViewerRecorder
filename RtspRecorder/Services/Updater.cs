@@ -41,7 +41,7 @@ internal static class Updater
     /// </summary>
     public static bool SeparateCopy => Environment.GetEnvironmentVariable("RTSPRECORDER_SETTINGS_DIR") is { Length: > 0 };
 
-    private static string? TestEnv(string name) =>
+    internal static string? TestEnv(string name) =>
         SeparateCopy && Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
     public static bool Quick => TestEnv("RTSPRECORDER_TEST_QUICK") == "1";

@@ -42,6 +42,14 @@ public partial class App : Application
                           e.Args.Any(a => a.Equals("--viewer", StringComparison.OrdinalIgnoreCase));
         if (viewerMode) AppSettings.UseViewerFolder();
         DispatcherUnhandledException += OnDispatcherUnhandledException;
+        // Crashes and errors nothing else caught go in the log, with their details (see Save logs…)
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            AppLog.Error($"Crash{(args.IsTerminating ? " (the app closes)" : "")}: {args.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            AppLog.Error("Error in a background task", args.Exception);
+            args.SetObserved();
+        };
         // Opened while an update that ran as the app exited is still installing: wait for it to finish first (before
         // the installer can see this copy running).
         Updater.WaitForInstaller();
@@ -132,7 +140,7 @@ public partial class App : Application
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        AppLog.Write("Unhandled error: " + e.Exception);
+        AppLog.Error("Unhandled error", e.Exception);
         MessageBox.Show("Something went wrong:\n\n" + e.Exception.Message,
             Viewer != null ? "Ready RTSP Viewer" : "Ready RTSP Viewer/Recorder", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;

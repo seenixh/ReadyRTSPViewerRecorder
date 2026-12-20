@@ -23,6 +23,8 @@ public partial class MainWindow : IViewerHost
         : "Not connected. Click Connect to watch the stream, or open Files to play a recording.";
 
     void IViewerHost.ToggleConnection() => ToggleConnection();
+    bool IViewerHost.HasSettings => true;
+    void IViewerHost.OpenSettings() => OpenSettingsWindow();
 
     bool IViewerHost.IsRecording => IsRecording;
     bool IViewerHost.IsStoppingRecording => IsStoppingRecording;

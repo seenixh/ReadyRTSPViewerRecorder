@@ -38,6 +38,13 @@ internal interface IViewerHost
 
     void ToggleConnection();
 
+    /// <summary>The app has a Settings page (the full app does; the viewer app's settings are its Connection window,
+    /// which Connect already opens).</summary>
+    bool HasSettings { get; }
+
+    /// <summary>Opens the Settings page in its own window (or brings that window forward).</summary>
+    void OpenSettings();
+
     // ---------------------------------------------------------------- recording
 
     bool IsRecording { get; }

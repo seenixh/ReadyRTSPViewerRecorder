@@ -599,6 +599,11 @@
                                                             </ComboBox>
                                                         </StackPanel>
                                                     </Grid>
+                                                    <CheckBox x:Name="HourWithoutZeroCheck" Margin="0,10,0,0" IsChecked="{Binding Timestamp.HourWithoutZero}"
+                                                              Visibility="{Binding Timestamp.TwelveHour, Converter={StaticResource BoolToVisibility}}"
+                                                              ToolTip="For example 2:05:09 PM rather than 02:05:09 PM">
+                                                        <TextBlock TextWrapping="Wrap" Text="Hour without a leading zero (2:05:09 PM)" />
+                                                    </CheckBox>
                                                     <local:OverlayStyleEditor DataContext="{Binding Timestamp}" />
                                                 </StackPanel>
 
@@ -1098,6 +1103,26 @@
 
                                         <!-- Updates: the version, a new version with what's new, the two switches, and links (UpdatesCard.xaml) -->
                                         <local:UpdatesCard x:Name="UpdatesCardView" />
+
+                                        <!-- Problems and logs: the logs in one file to send (MainWindow.Logs.cs, LogReport) -->
+                                        <Border Style="{StaticResource SettingsCard}">
+                                            <StackPanel>
+                                                <TextBlock Style="{StaticResource CardTitle}" Text="Problems and logs" />
+                                                <TextBlock Style="{StaticResource Hint}"
+                                                           Text="The app keeps a log of what it does and what goes wrong: errors and crashes with their details, warnings, recording and updates. Each run starts with the version and Windows. To have a problem looked at, save the logs in one file and send it, or report the problem on GitHub with the file attached." />
+                                                <WrapPanel Margin="0,10,0,0">
+                                                    <Button Content="Save logs…" Click="SaveLogs_Click" Margin="0,0,8,6" Style="{DynamicResource AccentButtonStyle}"
+                                                            ToolTip="Saves the logs, with this copy's version and Windows, in one text file to send" />
+                                                    <Button Content="Report a problem…" Click="ReportProblem_Click" Margin="0,0,8,6"
+                                                            ToolTip="Saves the logs, then opens GitHub's form for a new issue, to attach them to (posting needs a free GitHub account)" />
+                                                    <Button Content="Open log folder" Click="OpenLogFolder_Click" Margin="0,0,8,6" />
+                                                </WrapPanel>
+                                                <TextBlock x:Name="SavedLogsText" Style="{StaticResource Hint}" Margin="0,2,0,0" Visibility="Collapsed" />
+                                                <TextBlock Style="{StaticResource FieldLabel}" Text="What the logs leave out" />
+                                                <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,0"
+                                                           Text="Your personal details are masked before anything is written, on the Log tab too: your Windows user name and user folder (C:\Users\name becomes %USERPROFILE%), this PC's name, email addresses, IP addresses, the camera's and PCs' names and logins in addresses, the weather's place, and coordinates. Passwords and what the camera sees aren't logged. The saved file is plain text, so you can read it before you send it." />
+                                            </StackPanel>
+                                        </Border>
                                     </StackPanel>
                                 </ScrollViewer>
                             </Grid>
@@ -1176,14 +1201,20 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <TextBox x:Name="LogBox" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="11"
                                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
                                      VerticalContentAlignment="Top" />
                             <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
-                                <Button Content="Clear" Click="ClearLog_Click" Margin="0,0,8,0" />
+                                <Button Content="Save logs…" Click="SaveLogs_Click" Margin="0,0,8,0" Style="{DynamicResource AccentButtonStyle}"
+                                        ToolTip="Saves the logs, with this copy's version and Windows, in one text file to send (personal details masked)" />
+                                <Button Content="Clear" Click="ClearLog_Click" Margin="0,0,8,0" ToolTip="Clears this list (the log files are kept)" />
                                 <Button Content="Open log folder" Click="OpenLogFolder_Click" />
                             </StackPanel>
+                            <!-- Where Save logs put them ("Saved to … Show in folder") -->
+                            <TextBlock x:Name="LogTabSavedText" Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
                         </Grid>
                     </TabItem>
                 </TabControl>

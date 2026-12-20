@@ -158,4 +158,19 @@ public partial class ConnectWindow : Window
             PasswordBox.Focus();
         }
     }
+
+    // ------------------------------------------------------------------ problems and logs
+
+    private void SaveLogs_Click(object sender, RoutedEventArgs e) => SaveLogs(reporting: false);
+
+    private void ReportProblem_Click(object sender, RoutedEventArgs e) => SaveLogs(reporting: true);
+
+    /// <summary>Saves the logs where you choose; where they went shows under the buttons.</summary>
+    private void SaveLogs(bool reporting)
+    {
+        LogPrivacy.AddPrivateHost(AddressBox.Text.Trim());
+        if (LogReport.SaveWithDialog(this, ["Viewer only: it watches a recording PC through that PC's web page."]) is not { } path) return;
+        if (reporting) LogReport.OpenIssueForm();
+        LogReport.ShowSaved(LogsText, path, reporting);
+    }
 }

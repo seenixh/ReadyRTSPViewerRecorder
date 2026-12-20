@@ -114,6 +114,14 @@ public partial class MainWindow
 
     private void PutSettingsBack_Click(object sender, RoutedEventArgs e) => PutSettingsBack(closeWindow: true);
 
+    /// <summary>The viewer's Settings button: the page in its own window, in front (moved there if it's in the panel).</summary>
+    private void OpenSettingsWindow()
+    {
+        AppLog.Write(_settingsWindow == null ? "Settings opened in their own window from the viewer." : "Settings window brought forward from the viewer.");
+        if (_settingsWindow != null) WindowActivation.BringToFront(_settingsWindow);
+        else PopOutSettings(activate: true);
+    }
+
     /// <summary>Moves the Settings page into a window of its own (remembered, so it opens there again).</summary>
     private void PopOutSettings(bool activate)
     {

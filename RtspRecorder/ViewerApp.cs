@@ -48,7 +48,8 @@ internal sealed class ViewerApp : IUpdateHost
     /// <param name="restarted">Started again by an update's installer (--after-update).</param>
     public void Start(UpdateResume? resume, bool restarted)
     {
-        AppLog.Write($"Ready RTSP Viewer {Updater.CurrentVersionText} started.");
+        LogPrivacy.AddPrivateHost(_settings.Remote.Address); // (the recording PC's name, wherever it comes up)
+        AppLog.Write(LogReport.StartLine, LogKind.Info);
         var outcome = Updates.Start(restarted);
         // Restarted by an update that a version before 1.10.0 started (it didn't note the version it was installing)
         if (outcome == UpdateRecord.Outcome.None && resume != null && Releases.ParseVersion(resume.To) is { } target)
@@ -145,6 +146,7 @@ internal sealed class ViewerApp : IUpdateHost
             _password = window.Password;
             _settings.Remote.Password = window.Remember ? window.Password : "";
             _settings.Save();
+            LogPrivacy.AddPrivateHost(window.AddressText);
             AppLog.Write($"Watching {window.AddressText}.");
             Watch(window.Client, signedIn: true, fullscreen: false, activate: true, minimized: false);
         }

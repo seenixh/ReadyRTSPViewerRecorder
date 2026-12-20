@@ -29,6 +29,13 @@
             <Setter Property="MinWidth" Value="40" />
             <Setter Property="Padding" Value="10,0" />
             <Setter Property="Margin" Value="0,0,6,0" />
+            <!-- Greyed out when it can't be used (say, the playback buttons during auto play): the panel's white text and
+                 icons would otherwise look the same as when it can -->
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- The Clip button while a clip is being marked ("End clip"): red, bold and taller than the other buttons, so
@@ -52,8 +59,9 @@
             <Setter Property="Margin" Value="0,-5,6,-5" />
         </Style>
 
-        <!-- Quick save and Adjust clip length, by a find's text: in the Activity list (icons) and in the timeline's
-             hover card (with words). Quick save turns while saving, then shows a tick. -->
+        <!-- Quick save and Adjust clip length, by a find's text: in the Activity list and the timeline's hover card
+             (icons; the card adds Auto play forward and reverse), and on auto play's bar (with words). Quick save turns
+             while saving, then shows a tick. -->
         <Style x:Key="ClipActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="MinWidth" Value="0" />
@@ -104,6 +112,23 @@
             </Style.Triggers>
         </Style>
 
+        <!-- A watched find in the Activity list: dimmed, with a tick -->
+        <Style x:Key="WatchedDim" TargetType="FrameworkElement">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Watched}" Value="True">
+                    <Setter Property="Opacity" Value="0.55" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="WatchedTick" TargetType="StackPanel">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Watched}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
         <DataTemplate x:Key="ClipButtons" DataType="{x:Type local:ActivityItem}">
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="QuickSaveButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" Click="QuickSave_Click"
@@ -118,6 +143,28 @@
                         AutomationProperties.Name="Adjust clip length"
                         ToolTip="Adjust clip length: opens Save a clip, where you can add time before and after the find and watch it before saving.">
                     <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE8C6;" VerticalAlignment="Center" />
+                </Button>
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="CardButtons" DataType="{x:Type local:ActivityItem}">
+            <StackPanel Orientation="Horizontal">
+                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ClipButtons}" />
+                <!-- Auto play: newest to oldest (<, reverse) left of oldest to newest (>, forward) -->
+                <Button x:Name="AutoReverseButton" Style="{StaticResource ClipActionButton}" Margin="10,0,4,0" Click="CardAutoReverse_Click"
+                        AutomationProperties.Name="Auto play newest to oldest"
+                        ToolTip="Auto play newest to oldest. Detections are auto played in order from newest to oldest.">
+                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE768;" VerticalAlignment="Center"
+                               RenderTransformOrigin="0.5,0.5">
+                        <TextBlock.RenderTransform>
+                            <ScaleTransform ScaleX="-1" />
+                        </TextBlock.RenderTransform>
+                    </TextBlock>
+                </Button>
+                <Button x:Name="AutoForwardButton" Style="{StaticResource ClipActionButton}" Click="CardAutoForward_Click"
+                        AutomationProperties.Name="Auto play oldest to newest"
+                        ToolTip="Auto play oldest to newest. Detections are auto played in order from oldest to newest.">
+                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE768;" VerticalAlignment="Center" />
                 </Button>
             </StackPanel>
         </DataTemplate>
@@ -201,6 +248,10 @@
                     </StackPanel>
                     <Border x:Name="OverlayFilesHost" HorizontalAlignment="Right" Width="360" Visibility="Collapsed" />
                     <Border x:Name="OverlayPanelHost" VerticalAlignment="Bottom" Visibility="Collapsed" />
+                    <!-- Auto play's bar while the full-screen controls are hidden (with them, it's at their top); and
+                         at the top of the picture, when it's been moved there -->
+                    <Border x:Name="OverlayAutoPlayHost" VerticalAlignment="Bottom" Padding="0,0,0,12" Visibility="Collapsed" />
+                    <Border x:Name="OverlayAutoPlayTopHost" VerticalAlignment="Top" Padding="0,0,0,10" Visibility="Collapsed" />
                 </Grid>
             </vlc:VideoView>
         </Border>
@@ -295,7 +346,8 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Border Width="128" Height="72" CornerRadius="4" ClipToBounds="True" Background="#22808080">
+                                <Border Width="128" Height="72" CornerRadius="4" ClipToBounds="True" Background="#22808080"
+                                        Style="{StaticResource WatchedDim}">
                                     <Grid>
                                         <TextBlock Text="{Binding PictureNote}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    TextWrapping="Wrap" TextAlignment="Center" Margin="4"
@@ -304,10 +356,15 @@
                                     </Grid>
                                 </Border>
                                 <Grid Grid.Column="1" Margin="10,2,0,0">
-                                    <StackPanel>
+                                    <StackPanel Style="{StaticResource WatchedDim}">
                                         <StackPanel Orientation="Horizontal">
                                             <Ellipse Width="9" Height="9" Margin="0,1,7,0" Fill="{Binding Brush}" VerticalAlignment="Center" />
                                             <TextBlock Text="{Binding What}" FontWeight="SemiBold" />
+                                            <StackPanel Orientation="Horizontal" Margin="8,0,0,0" Style="{StaticResource WatchedTick}"
+                                                        ToolTip="Watched: it played to its end (right-click to mark it not watched)">
+                                                <TextBlock Style="{StaticResource Icon}" FontSize="11" Text="&#xE73E;" Margin="0,1,4,0" />
+                                                <TextBlock Text="Watched" FontSize="12" VerticalAlignment="Center" />
+                                            </StackPanel>
                                         </StackPanel>
                                         <TextBlock Text="{Binding When}" Margin="0,3,0,0" />
                                         <TextBlock Text="{Binding Length}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
@@ -338,10 +395,17 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                     <ListBox.ContextMenu>
-                        <ContextMenu Opened="Menu_Opened" Closed="Menu_Closed">
+                        <ContextMenu Opened="ActivityMenu_Opened" Closed="Menu_Closed">
                             <MenuItem Header="Watch" FontWeight="SemiBold" Click="WatchActivity_Click" />
+                            <MenuItem x:Name="ActivityAutoNotWatchedItem" Header="Auto play from the first not watched"
+                                      Click="AutoPlayNotWatched_Click" ToolTipService.ShowOnDisabled="True" />
+                            <MenuItem x:Name="ActivityResumeItem" Header="Resume auto play"
+                                      Click="ResumeAutoPlay_Click" ToolTipService.ShowOnDisabled="True" />
+                            <Separator />
                             <MenuItem Header="Quick save" Click="QuickSaveActivity_Click" />
                             <MenuItem Header="Adjust clip length…" Click="ClipActivity_Click" />
+                            <Separator />
+                            <MenuItem x:Name="ActivityWatchedItem" Header="Mark as watched" Click="ActivityWatched_Click" />
                         </ContextMenu>
                     </ListBox.ContextMenu>
                 </ListBox>
@@ -360,16 +424,97 @@
             <StackPanel x:Name="ControlPanel" Background="Transparent" SizeChanged="ControlPanel_SizeChanged"
                         TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
 
+                <!-- Auto play: how long the find playing has left, which one of how many, when it was recorded and
+                     what it is, and its clip buttons. Here at the top of the panel while it shows; on its own bar at
+                     the bottom of the picture while the full-screen controls are hidden. -->
+                <Border x:Name="AutoPlaySlot" Visibility="Collapsed">
+                    <Border x:Name="AutoPlayBar" Padding="18,12,18,2" Background="Transparent"
+                            TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                            ToolTip="Auto play: × on this bar ends it">
+                        <Grid>
+                        <!-- Move the bar to the top or bottom (kept), at its left edge -->
+                        <Button x:Name="AutoMoveButton" Style="{StaticResource ClipActionButton}" MinWidth="34"
+                                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,2,0,2"
+                                Click="AutoMove_Click" AutomationProperties.Name="Move this bar">
+                            <TextBlock x:Name="AutoMoveIcon" Style="{StaticResource Icon}" FontSize="14" Text="&#xE74A;" />
+                        </Button>
+                        <WrapPanel x:Name="AutoBarMiddle" HorizontalAlignment="Center" Margin="44,0,44,0">
+                            <!-- Older find (back in the queue going forward, next in it going in reverse), pause / play,
+                                 newer find (next in the queue going forward, back in it in reverse), replay, resume -->
+                            <StackPanel x:Name="AutoStepButtons" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,10,2">
+                                <Button x:Name="AutoBackButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" MinWidth="34"
+                                        Click="AutoBack_Click" AutomationProperties.Name="Back in queue">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE892;" />
+                                </Button>
+                                <Button x:Name="AutoPauseButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" MinWidth="34"
+                                        Click="AutoPause_Click" AutomationProperties.Name="Pause" ToolTip="Pause (Space)">
+                                    <TextBlock x:Name="AutoPauseIcon" Style="{StaticResource Icon}" FontSize="14" Text="&#xE769;" />
+                                </Button>
+                                <Button x:Name="AutoNextButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" MinWidth="34"
+                                        Click="AutoNext_Click" AutomationProperties.Name="Next in queue">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE893;" />
+                                </Button>
+                                <Button x:Name="AutoReplayButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" MinWidth="34"
+                                        Click="AutoReplay_Click" AutomationProperties.Name="Replay currently playing clip"
+                                        ToolTip="Replay currently playing clip">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE8ED;" />
+                                </Button>
+                                <Button x:Name="AutoResumeButton" Style="{StaticResource ClipActionButton}" MinWidth="34"
+                                        Click="AutoResume_Click" AutomationProperties.Name="Resume" ToolTipService.ShowOnDisabled="True">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE81C;" />
+                                </Button>
+                            </StackPanel>
+                            <Border x:Name="AutoCountdownBadge" CornerRadius="4" Padding="10,3" Margin="0,2,14,2"
+                                    Background="{StaticResource ReplayBrush}" VerticalAlignment="Center"
+                                    ToolTip="Time left in this find">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE916;" Foreground="White" Margin="0,0,7,0" />
+                                    <TextBlock x:Name="AutoCountdownText" Foreground="White" FontSize="16" FontWeight="SemiBold"
+                                               Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" Text="0:00" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="AutoNumberText" VerticalAlignment="Center" FontSize="14" Margin="0,2,14,2" />
+                            <TextBlock x:Name="AutoWhenText" VerticalAlignment="Center" FontSize="14" Margin="0,2,14,2"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" ToolTip="When it was recorded" />
+                            <StackPanel x:Name="AutoWhatPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,14,2" ToolTip="What was found">
+                                <Ellipse x:Name="AutoWhatDot" Width="9" Height="9" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="AutoWhatText" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ContentPresenter x:Name="AutoPlayButtons" VerticalAlignment="Center" Margin="0,2,0,2"
+                                              ContentTemplate="{StaticResource ClipButtonsWithWords}" />
+                            <!-- Auto play controls only (kept), close auto play (it, or Live, ends it), and hide the
+                                 bar for now (full screen only) -->
+                            <StackPanel x:Name="AutoBarButtons" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,2,0,2">
+                                <Button x:Name="AutoOnlyButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" MinWidth="34"
+                                        Click="AutoControlsOnly_Click" AutomationProperties.Name="Auto play controls only">
+                                    <TextBlock x:Name="AutoOnlyIcon" Style="{StaticResource Icon}" FontSize="14" Text="&#xE70D;" />
+                                </Button>
+                                <Button x:Name="AutoCloseButton" Style="{StaticResource ClipActionButton}" Margin="0,0,4,0" MinWidth="34"
+                                        Click="AutoClose_Click" AutomationProperties.Name="Close auto play"
+                                        ToolTip="Close auto play: the timeline's buttons work again. (Resume, in a find's right-click menu, comes back to where it was.)">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="14" Text="&#xE711;" />
+                                </Button>
+                                <Button x:Name="AutoHideButton" Style="{StaticResource ClipActionButton}" MinWidth="34"
+                                        Click="AutoHide_Click" AutomationProperties.Name="Hide this bar">
+                                    <TextBlock x:Name="AutoHideIcon" Style="{StaticResource Icon}" FontSize="14" Text="&#xED1A;" />
+                                </Button>
+                            </StackPanel>
+                        </WrapPanel>
+                        </Grid>
+                    </Border>
+                </Border>
+
                 <!-- Timeline -->
-                <Grid Margin="18,12,18,0">
+                <Grid x:Name="TimelineArea" Margin="18,12,18,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Mode badge, what you're watching and how much time the timeline covers; transient messages
-                         and the next-file countdown -->
-                    <Grid>
+                         and the next-file countdown. Always tall enough for the date and the file name under it, so
+                         the timeline doesn't move when a find (and so its file name) shows. -->
+                    <Grid MinHeight="36">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -383,22 +528,17 @@
                             </StackPanel>
                         </Border>
                         <local:TextThenPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="PositionText" VerticalAlignment="Center" FontSize="14"
-                                       FontWeight="SemiBold" Text="" TextTrimming="CharacterEllipsis" />
+                            <!-- Where it's playing; under it (the same size), the recording a find (or a file) plays from -->
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="PositionText" FontSize="14" FontWeight="SemiBold" Text="" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="FileNameText" FontSize="14" Margin="0,-2,0,0" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                            </StackPanel>
                             <Button x:Name="RangeButton" Style="{StaticResource PanelButton}" Margin="10,0,0,0" Height="28" Padding="8,0"
                                     VerticalAlignment="Center" Click="RangeButton_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="&#xE81C;" Margin="0,0,6,0" />
                                     <TextBlock x:Name="RangeText" FontSize="12" Text="This recording" VerticalAlignment="Center" />
-                                    <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70D;" Margin="6,0,0,0" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="KindsButton" Style="{StaticResource PanelButton}" Margin="6,0,0,0" Height="28" Padding="8,0"
-                                    VerticalAlignment="Center" Click="KindsButton_Click"
-                                    ToolTip="Which finds the timeline and the Activity list show: people, vehicles and animals">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Text="&#xE71C;" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="KindsText" FontSize="12" Text="All" VerticalAlignment="Center" />
                                     <TextBlock Style="{StaticResource Icon}" FontSize="10" Text="&#xE70D;" Margin="6,0,0,0" />
                                 </StackPanel>
                             </Button>
@@ -421,6 +561,9 @@
                                         Padding="10,0" Click="CheckFile_Click" Visibility="Collapsed"
                                         ToolTip="Look for people and vehicles in this recording" Content="Find people and vehicles" />
                             </StackPanel>
+                            <!-- People, Vehicles, Animals: click one to show or hide it on the timeline and in the
+                                 Activity list (kept); made in code -->
+                            <StackPanel x:Name="KindsPanel" Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center" />
                             <Border x:Name="NextFileBadge" CornerRadius="4" Padding="8,2" Margin="12,0,0,0" BorderThickness="1"
                                     VerticalAlignment="Center" Visibility="Collapsed"
                                     ToolTip="Time until the recording starts a new file. Turns yellow at 80 % of the file length and red at 90 %.">
@@ -436,14 +579,25 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="70" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="70" />
+                            <!-- (wide enough for the view button's longest name, "Lines paged") -->
+                            <ColumnDefinition Width="90" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <!-- Where people / vehicles were seen moving (lined up with the slider's track in code) -->
-                        <local:TimelineMarks x:Name="Marks" Grid.Column="1" Margin="8,0,8,1" />
+                        <local:TimelineMarks x:Name="Marks" Grid.Column="1" Margin="8,0,8,1" VerticalAlignment="Bottom" />
+                        <!-- How the finds are drawn (kept): its menu has Grouped, Ungrouped, Lines and Lines paged -->
+                        <Button x:Name="ViewButton" Grid.Column="2" Style="{StaticResource PanelButton}" Height="20" MinWidth="0"
+                                Padding="7,0" Margin="4,-6,0,0" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Visibility="Collapsed" Click="ViewButton_Click" AutomationProperties.Name="Timeline view">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="ViewText" Text="Grouped" VerticalAlignment="Center" />
+                                <TextBlock Style="{StaticResource Icon}" FontSize="8" Text="&#xE70D;" Margin="5,1,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <TextBlock x:Name="StartTimeText" Grid.Row="1" VerticalAlignment="Center" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <Slider x:Name="TimelineSlider" Grid.Row="1" Grid.Column="1" Margin="8,0" VerticalAlignment="Center"
@@ -455,6 +609,9 @@
                                    Text="Start recording to be able to rewind and replay." />
                         <TextBlock x:Name="EndTimeText" Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right"
                                    FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <!-- Lines paged: which page of finds the activity bar shows, ‹ 1 2 3 › (made in code) -->
+                        <StackPanel x:Name="PagePanel" Grid.Row="2" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center"
+                                    Margin="0,2,0,0" Visibility="Collapsed" />
                     </Grid>
                 </Grid>
 
@@ -558,6 +715,11 @@
                         <Button x:Name="FullscreenButton" Style="{StaticResource BarButton}" Click="FullscreenButton_Click"
                                 ToolTip="Full screen (double-click the picture, F11 or F; Esc to leave)">
                             <TextBlock x:Name="FullscreenIcon" Style="{StaticResource Icon}" Text="&#xE740;" />
+                        </Button>
+                        <!-- The Settings page, in its own window (hidden in the viewer app: Connect opens its settings) -->
+                        <Button x:Name="SettingsButton" Style="{StaticResource BarButton}" Click="SettingsButton_Click"
+                                ToolTip="Settings (in a window of their own)" AutomationProperties.Name="Settings">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE713;" />
                         </Button>
                         <Button x:Name="CloseButton" Style="{StaticResource BarButton}" Margin="0" Click="CloseButton_Click"
                                 ToolTip="Close the viewer">

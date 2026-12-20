@@ -340,6 +340,10 @@ internal sealed class RemoteRecorder : IViewerHost, IDetectionView, IDisposable
 
     public void ToggleConnection() => ConnectionRequested?.Invoke();
 
+    // (the viewer app's settings are its Connection window, which Connect opens)
+    bool IViewerHost.HasSettings => false;
+    void IViewerHost.OpenSettings() { }
+
     // ------------------------------------------------------------------ IViewerHost: recording
 
     public bool IsRecording => Reachable && _status!.Recording.Active;

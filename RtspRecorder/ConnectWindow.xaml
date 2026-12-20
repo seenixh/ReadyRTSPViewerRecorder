@@ -61,6 +61,16 @@
 
         <!-- Updates: the version, a new version with what's new, the two switches, and links (UpdatesCard.xaml) -->
         <local:UpdatesCard x:Name="UpdatesCardView" Margin="0,16,0,0" />
+        <!-- Problems and logs: the logs in one file to send (LogReport) -->
+        <TextBlock Style="{StaticResource FieldLabel}" Text="Problems and logs" />
+        <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,0"
+                   Text="The app keeps a log of what it does and what goes wrong. To have a problem looked at, save the logs in one file and send it, or report the problem on GitHub with the file attached. Your personal details are masked: your user name and folders, this PC's and the recording PC's names, and IP and email addresses." />
+        <WrapPanel Margin="0,8,0,0">
+            <Button Content="Save logs…" Click="SaveLogs_Click" Margin="0,0,8,0"
+                    ToolTip="Saves the logs, with this copy's version and Windows, in one text file to send" />
+            <Button Content="Report a problem…" Click="ReportProblem_Click"
+                    ToolTip="Saves the logs, then opens GitHub's form for a new issue, to attach them to (posting needs a free GitHub account)" />
+        </WrapPanel>
         <TextBlock x:Name="LogsText" Style="{StaticResource Hint}" Margin="0,10,0,0" />
     </StackPanel>
     </ScrollViewer>

@@ -105,6 +105,19 @@ public sealed class AppSettings
     public bool ViewerClickToPause { get; set; } = true;
     /// <summary>Hovering over a mark on the viewer's timeline shows a picture of what was found (set in the viewer).</summary>
     public bool ViewerHoverPictures { get; set; } = true;
+    /// <summary>Auto play's bar goes at the top of the picture rather than the bottom (its Move button).</summary>
+    public bool ViewerAutoPlayBarTop { get; set; }
+    /// <summary>While auto play plays, the viewer shows only its bar: no timeline or other controls (the bar's
+    /// "Auto play controls only" button).</summary>
+    public bool ViewerAutoPlayControlsOnly { get; set; }
+    /// <summary>Where auto play last was, for Resume: the find playing (as WatchedFinds keys it), when it started and
+    /// which way auto play was going.</summary>
+    public string? ViewerAutoPlayLastFind { get; set; }
+    public DateTime? ViewerAutoPlayLastStart { get; set; }
+    public bool ViewerAutoPlayLastForward { get; set; } = true;
+    /// <summary>How the finds are drawn above the viewer's timeline (its view button): Grouped, Ungrouped, Lines or
+    /// Lines paged.</summary>
+    public TimelineView ViewerTimelineView { get; set; } = TimelineView.Grouped;
     /// <summary>The note that shows how to mark a clip (when Clip is pressed) was turned off ("Don't show this again").</summary>
     public bool ViewerClipTipOff { get; set; }
     /// <summary>What the viewer's timeline and Activity list show, of what's marked (its filter).</summary>
@@ -273,4 +286,15 @@ public sealed class RemoteViewerSettings
         get => AppSettings.Unprotect(ProtectedPassword) ?? "";
         set => ProtectedPassword = string.IsNullOrEmpty(value) ? null : AppSettings.Protect(value);
     }
+}
+
+/// <summary>How the finds are drawn above the viewer's timeline: Grouped (short finds that would crowd each other share
+/// a numbered pill), Ungrouped (a bar each, as long as the find), Lines (a thin line where each starts) or Lines paged
+/// (the lines, 40 at a time from the newest back, with page numbers under the timeline).</summary>
+public enum TimelineView
+{
+    Grouped,
+    Ungrouped,
+    Lines,
+    LinesPaged,
 }

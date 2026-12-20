@@ -30,7 +30,7 @@ public enum TimestampFormat
 {
     YearMonthDay,     // 2026-11-28 14:05:09
     DayMonthYear,     // 28/11/2026 14:05:09
-    MonthDayYear12h,  // 11/28/2026 02:05:09 PM
+    MonthDayYear12h,  // 11/28/2026 02:05:09 PM (or 2:05:09 PM, see TimestampOverlay.HourWithoutZero)
     WeekdayDate,      // Sat 28 Nov 2026 14:05:09
     TimeOnly,         // 14:05:09
 }
@@ -217,6 +217,7 @@ public sealed class TimestampOverlay : OverlayItem
 {
     private TimestampFormat _format;
     private bool _twoLines;
+    private bool _hourWithoutZero;
     private WeatherOptions _weather = new();
 
     /// <summary>Between the time and the weather when they share a line.</summary>
@@ -251,6 +252,7 @@ public sealed class TimestampOverlay : OverlayItem
             if (!Set(ref _format, value)) return;
             OnPropertyChanged(nameof(FormatIndex));
             OnPropertyChanged(nameof(HasDate));
+            OnPropertyChanged(nameof(TwelveHour));
         }
     }
 
@@ -264,6 +266,13 @@ public sealed class TimestampOverlay : OverlayItem
         set { if (Set(ref _twoLines, value)) OnPropertyChanged(nameof(LinesIndex)); }
     }
 
+    /// <summary>12-hour time without the hour's leading zero: 2:05:09 PM rather than 02:05:09 PM.</summary>
+    public bool HourWithoutZero
+    {
+        get => _hourWithoutZero;
+        set => Set(ref _hourWithoutZero, value);
+    }
+
     [JsonIgnore] public int FormatIndex { get => (int)Format; set => Format = (TimestampFormat)Math.Clamp(value, 0, 4); }
     [JsonIgnore] public int LinesIndex { get => TwoLines ? 1 : 0; set => TwoLines = value == 1; }
 
@@ -271,7 +280,7 @@ public sealed class TimestampOverlay : OverlayItem
     public static IReadOnlyList<string> FormatExamples(DateTime now) =>
         Enum.GetValues<TimestampFormat>().Select(f =>
         {
-            var (date, time, _, _) = Pattern(f);
+            var (date, time, _, _) = Pattern(f, hourWithoutZero: false);
             var c = CultureInfo.InvariantCulture;
             return date.Length == 0 ? now.ToString(time, c) : now.ToString(date, c) + " " + now.ToString(time, c);
         }).ToList();
@@ -292,7 +301,7 @@ public sealed class TimestampOverlay : OverlayItem
     /// <summary>The date and time alone.</summary>
     public IReadOnlyList<string> ClockLines(DateTime now)
     {
-        var (date, time, _, _) = Pattern(Format);
+        var (date, time, _, _) = Pattern(Format, HourWithoutZero);
         var c = CultureInfo.InvariantCulture;
         if (date.Length == 0) return [now.ToString(time, c)];
         return TwoLines
@@ -303,7 +312,7 @@ public sealed class TimestampOverlay : OverlayItem
     /// <summary>The date and time alone, for FFmpeg.</summary>
     public IReadOnlyList<string> ClockFfmpegLines()
     {
-        var (_, _, date, time) = Pattern(Format);
+        var (_, _, date, time) = Pattern(Format, HourWithoutZero);
         if (date.Length == 0) return [Clock(time)];
         return TwoLines ? [Clock(date), Clock(time)] : [Clock(date + " " + time)];
 
@@ -341,9 +350,11 @@ public sealed class TimestampOverlay : OverlayItem
     }
 
     // .NET patterns use the invariant culture so they match FFmpeg's strftime (C locale: English names, AM/PM).
-    private static (string NetDate, string NetTime, string StrfDate, string StrfTime) Pattern(TimestampFormat f) => f switch
+    // %#I is the hour without its leading zero in Windows' strftime, which FFmpeg's drawtext uses.
+    private static (string NetDate, string NetTime, string StrfDate, string StrfTime) Pattern(TimestampFormat f, bool hourWithoutZero) => f switch
     {
         TimestampFormat.DayMonthYear => ("dd/MM/yyyy", "HH:mm:ss", "%d/%m/%Y", "%H:%M:%S"),
+        TimestampFormat.MonthDayYear12h when hourWithoutZero => ("MM/dd/yyyy", "h:mm:ss tt", "%m/%d/%Y", "%#I:%M:%S %p"),
         TimestampFormat.MonthDayYear12h => ("MM/dd/yyyy", "hh:mm:ss tt", "%m/%d/%Y", "%I:%M:%S %p"),
         TimestampFormat.WeekdayDate => ("ddd dd MMM yyyy", "HH:mm:ss", "%a %d %b %Y", "%H:%M:%S"),
         TimestampFormat.TimeOnly => ("", "HH:mm:ss", "", "%H:%M:%S"),

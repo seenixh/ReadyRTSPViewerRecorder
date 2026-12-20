@@ -153,7 +153,8 @@ public partial class MainWindow : Window
     {
         VideoView.MediaPlayer = _player;
         AppLog.DeleteOldLogs(TimeSpan.FromDays(30));
-        AppendLog("Ready RTSP Viewer/Recorder started.");
+        MaskPrivateNames();
+        AppendLog(LogReport.StartLine, LogKind.Info);
         _ = Task.Run(() => FontCatalog.Families); // read the installed fonts before the Overlay card needs them
         UpdateFfmpegStatus();
         LoadExistingFiles();
@@ -348,6 +349,7 @@ public partial class MainWindow : Window
             error = "Enter the camera's stream address, for example:\nrtsp://192.168.1.20:554/stream1";
             return null;
         }
+        LogPrivacy.AddPrivateHost(raw, LogPrivacy.CameraMark); // (FFmpeg's messages name the camera without its address)
         return RtspUrl.WithCredentials(raw, UserBox.Text.Trim(), PasswordInput.Password);
     }
 
@@ -660,15 +662,16 @@ public partial class MainWindow : Window
 
         // The date/time and text overlay, drawn by FFmpeg (which means re-encoding the video).
         string? videoFilter = null;
-        int weatherReload = PrepareRecordingWeather(ffmpeg);
+        int clockReload = PrepareRecordingClock(ffmpeg);
         if (_settings.Overlay.AppliesToRecordings)
         {
             try
             {
-                // With the weather, FFmpeg reads the date/time file again every few frames (the weather in it changes).
+                // FFmpeg reads the date/time file again every few frames: the weather in it changes, and can be
+                // turned on while recording.
                 var overlayFolder = Path.Combine(AppSettings.SettingsFolder, "overlay");
-                videoFilter = OverlayFilter.Build(_settings.Overlay, overlayFolder, weatherReload);
-                if (videoFilter != null && weatherReload > 0) RecordingWeatherStarted(overlayFolder);
+                videoFilter = OverlayFilter.Build(_settings.Overlay, overlayFolder, clockReload);
+                if (videoFilter != null && clockReload > 0) RecordingClockStarted(overlayFolder);
             }
             catch (Exception ex)
             {
@@ -1402,16 +1405,14 @@ public partial class MainWindow : Window
                    "That uses more CPU (or the graphics card), and the picture is compressed once more.";
             if (_recorder != null)
             {
-                text += _recordingOptions?.VideoFilter != null
-                    ? $" The current recording has it{(_recorder.VideoEncoder is { } enc ? $" (encoded with {FfmpegRecorder.DescribeEncoder(enc)})" : "")}; changes apply the next time you start recording."
-                    : " The current recording started without it; it's added the next time you start recording.";
-                if (_recordingOptions?.VideoFilter != null)
-                {
-                    if (_recordingClockLines != null)
-                        text += " (The weather in it is kept up to date, and changes to what it shows apply within seconds.)";
-                    else if (overlay.Timestamp.IsShown && overlay.Timestamp.Weather.IsOn)
-                        text += " That includes the weather.";
-                }
+                var encoded = _recorder.VideoEncoder is { } enc ? $" (encoded with {FfmpegRecorder.DescribeEncoder(enc)})" : "";
+                text += _recordingOptions?.VideoFilter == null
+                    ? " The current recording started without it; it's added the next time you start recording."
+                    : RecordingReadsClock
+                        ? $" The current recording has it{encoded}. Changes to how the date and time read, and the weather (turning it on " +
+                          "too), show in it within seconds; other changes (where it is, the font and colors, your text) apply the next " +
+                          "time you start recording."
+                        : $" The current recording has it{encoded}; changes apply the next time you start recording.";
             }
             else
             {
@@ -2103,43 +2104,5 @@ public partial class MainWindow : Window
             ? $"On: recordings older than {days} days in the folder above are deleted automatically, without asking, when the app starts and every 30 minutes. They are deleted permanently (not to the Recycle Bin)." +
               (_lastPrune is { } last ? $" Last checked at {last:t}." : "")
             : "When on, old recordings are deleted automatically, without asking. Only video files this app recorded (named like camera_2026-01-31_18-00-00.mp4) directly in the folder above are deleted; other files and sub-folders are never touched.";
-    }
-
-    // ------------------------------------------------------------------ log
-
-    private void AppendLog(string message)
-    {
-        AppLog.Write(message);
-
-        bool atEnd = LogBox.VerticalOffset + LogBox.ViewportHeight >= LogBox.ExtentHeight - 2;
-        LogBox.AppendText($"{DateTime.Now:HH:mm:ss}  {message}{Environment.NewLine}");
-        _logLineCount++;
-
-        if (_logLineCount > MaxLogLines)
-        {
-            // Drop the oldest third to keep the box responsive.
-            var text = LogBox.Text;
-            int cut = 0;
-            for (int i = 0; i < MaxLogLines / 3 && cut >= 0; i++) cut = text.IndexOf('\n', cut + 1);
-            if (cut > 0)
-            {
-                LogBox.Text = text[(cut + 1)..];
-                _logLineCount -= MaxLogLines / 3;
-            }
-        }
-
-        if (atEnd) LogBox.ScrollToEnd();
-    }
-
-    private void ClearLog_Click(object sender, RoutedEventArgs e)
-    {
-        LogBox.Clear();
-        _logLineCount = 0;
-    }
-
-    private void OpenLogFolder_Click(object sender, RoutedEventArgs e)
-    {
-        Directory.CreateDirectory(AppLog.Folder);
-        OpenWithShell(AppLog.Folder);
     }
 }
