@@ -15,9 +15,9 @@ the recordings as a clip, and keep the drive from filling up.
 The camera pictures in the screenshots are AI-generated scenes (a back yard, a front yard and a city street),
 not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
-![The main window: the stream address, a live preview of a front-door camera, the recording status, and the Settings tab with Find a setting and the Recording card](docs/main-window.jpg)
+![The main window: the stream address with Find cameras beside it, a live preview of a front-door camera, the recording status, and the Settings tab with Find a setting and the Recording card](docs/main-window.jpg)
 
-![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath, its file name under the time; the activity bar covers the last 6 hours of recordings with grouped people and vehicle marks, the People, Vehicles and Animals toggles at its right, and the Activity list shows a close-up picture of each find; the controls end with full screen, Settings and close](docs/viewer.jpg)
+![The viewer: a back-yard recording paused while Bigfoot drinks from the bird bath, its file name under the time; the activity bar covers the last 6 hours of recordings with grouped people and vehicle marks, the People, Vehicles and Animals toggles at its right, and the Activity list shows a close-up picture of each find; in the middle of the controls are the speed and the Live / Replay switch, with Replay lit up](docs/viewer.jpg)
 
 ![The web page in a browser: a city-street recording paused at a mark, the timeline with the marks, and the Activity list with a picture of each find and a button to save it as a clip](docs/web-page.jpg)
 
@@ -25,7 +25,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ![Choosing a close-up area: a box dragged over the far end of the street, which detection also looks at in full detail](docs/close-up.jpg)
 
-![Ready RTSP Viewer on another PC: the Connection window with the recording PC's address, the web page's password and the update settings](docs/viewer-app.png)
+![Ready RTSP Viewer on another PC: the Connection window with the recording PC's address, the web page's password, the update settings and the buttons to save the logs or report a problem](docs/viewer-app.png)
 
 ## Install it
 
