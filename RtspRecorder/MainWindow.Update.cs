@@ -79,6 +79,7 @@ public partial class MainWindow : IUpdateHost
             if (_detections.IsScanning) return Waiting("the check of recordings to finish", out waitingFor);
         }
         if (Updater.OtherCopiesRunning()) return Waiting("the other copies of the app to close", out waitingFor);
+        if (Updater.OtherSetupRunning()) return Waiting("the Setup that's open to finish", out waitingFor);
 
         var idle = UserActivity.IdleTime();
         if (_recorder != null)

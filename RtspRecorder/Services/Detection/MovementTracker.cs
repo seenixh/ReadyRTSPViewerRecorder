@@ -38,6 +38,7 @@ public sealed class MovementTracker
     /// <summary>Vehicle events whose vehicle went out of sight while still moving.</summary>
     private readonly HashSet<DetectedEvent> _vanished = new(ReferenceEqualityComparer.Instance);
     private int _nextId;
+    private bool _cameraMoving;
 
     /// <param name="aspect">The picture's width divided by its height (boxes are shares of each, so distances need it).</param>
     public MovementTracker(DetectionOptions options, double aspect)
@@ -59,8 +60,12 @@ public sealed class MovementTracker
     public IReadOnlyList<DetectedEvent> Events => _events;
 
     /// <summary>Objects seen in the frame at <paramref name="time"/> (seconds, increasing).</summary>
-    public void Add(double time, IReadOnlyList<Detection> detections)
+    /// <param name="cameraMoving">The camera itself is turning or zooming, so everything shifts: what was already moving
+    /// is still followed, but nothing new starts, and where things were before says nothing about them after.</param>
+    public void Add(double time, IReadOnlyList<Detection> detections, bool cameraMoving = false)
     {
+        if (cameraMoving) _tracks.RemoveAll(t => t.Event == null);
+        _cameraMoving = cameraMoving;
         // A person in front of a parked car changes the picture under the car's box; that change isn't the car's.
         var people = detections.Where(d => d.Category == DetectionCategory.Person && d.Score >= 0.3f).Select(d => d.Box).ToList();
         foreach (var category in Enum.GetValues<DetectionCategory>())
@@ -138,7 +143,7 @@ public sealed class MovementTracker
 
         for (int i = 0; i < found.Count; i++)
         {
-            if (usedDetections.Contains(i)) continue;
+            if (_cameraMoving || usedDetections.Contains(i)) continue;
             var track = new Track(_nextId++, category);
             _tracks.Add(track);
             Update(track, time, found[i]);

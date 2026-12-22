@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using RtspRecorder.Services.Detection;
+using RtspRecorder.Services.Onvif;
 
 namespace RtspRecorder.Services.Web;
 
@@ -277,6 +278,28 @@ internal sealed class WebServer : IAsyncDisposable
             await WriteJsonAsync(context, new { ok = true }).ConfigureAwait(false);
         }));
 
+        web.MapPost("/api/camera/move", (RequestDelegate)(async context =>
+        {
+            var move = await ReadJsonAsync<WebMoveRequest>(context).ConfigureAwait(false);
+            await AnswerAsync(context, move == null || !IsHold(move.Hold)
+                ? "Nothing to do."
+                : await _app.MoveCameraAsync(CameraMove.Of(move.Pan, move.Tilt, move.Zoom), move.Hold!, Who(context)).ConfigureAwait(false)).ConfigureAwait(false);
+        }));
+        web.MapPost("/api/camera/stop", (RequestDelegate)(async context =>
+        {
+            var move = await ReadJsonAsync<WebMoveRequest>(context).ConfigureAwait(false);
+            await AnswerAsync(context, move == null || !IsHold(move.Hold)
+                ? "Nothing to do."
+                : await _app.StopCameraAsync(move.Hold!).ConfigureAwait(false)).ConfigureAwait(false);
+        }));
+        web.MapPost("/api/camera/goto", (RequestDelegate)(async context =>
+        {
+            var to = await ReadJsonAsync<WebGoToRequest>(context).ConfigureAwait(false);
+            await AnswerAsync(context, to == null
+                ? "Nothing to do."
+                : await _app.CameraGoToAsync(to.Preset, Who(context)).ConfigureAwait(false)).ConfigureAwait(false);
+        }));
+
         web.MapGet("/api/live.mp4", (RequestDelegate)(context => _live.ServeAsync(context)));
         web.MapGet("/api/live.mjpg", (RequestDelegate)(context => _jpegLive.ServeAsync(context)));
         web.MapGet("/api/play.mp4", (RequestDelegate)PlayAsync);
@@ -286,6 +309,13 @@ internal sealed class WebServer : IAsyncDisposable
 
         web.MapGet("/{**path}", (RequestDelegate)ServePageFileAsync);
     }
+
+    // The name a page gives to one press of a button (any few letters and digits)
+    private static bool IsHold(string? hold) => hold is { Length: > 0 and <= 64 } && hold.All(char.IsAsciiLetterOrDigit);
+
+    private static Task AnswerAsync(HttpContext context, string? error) => error != null
+        ? WriteErrorAsync(context, StatusCodes.Status409Conflict, error)
+        : WriteJsonAsync(context, new { ok = true });
 
     // ------------------------------------------------------------------ signing in
 
@@ -371,7 +401,8 @@ internal sealed class WebServer : IAsyncDisposable
             from = WebTime.FromMs(fromMs);
             to = WebTime.FromMs(toMs);
 
-            var session = recordings.Session.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+            var session = new Dictionary<string, SessionFile>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in recordings.Session) session[file.Path] = file;
             foreach (var (path, start, scannedEnd, size) in ScanFolder(recordings.Folder))
             {
                 bool active = session.TryGetValue(path, out var s) && s.Active;

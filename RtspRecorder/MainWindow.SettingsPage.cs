@@ -82,8 +82,11 @@ public partial class MainWindow
     /// main area's: a panel wider than the window would make that wider too.) A narrower window narrows the panel for
     /// now; the width chosen comes back when there's room again.
     /// </summary>
-    private void WindowContent_SizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void WindowContent_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
         SidePanelColumn.MaxWidth = Math.Max(SidePanelColumn.MinWidth, WindowContent.ActualWidth - PanelSplitter.Width - VideoMinWidth);
+        FitConnectionBar(e.NewSize.Width);
+    }
 
     private void PanelSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
     {

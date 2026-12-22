@@ -1,0 +1,72 @@
+<UserControl x:Class="RtspRecorder.ClockFormatEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- How the date and time read: a ready-made format, or its parts in any order (DataContext = the TimestampOverlay).
+         The buttons are made in code, from the format. -->
+    <UserControl.Resources>
+        <Style x:Key="SmallLabel" TargetType="TextBlock">
+            <Setter Property="Margin" Value="2,12,0,4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="Icon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <TextBlock Style="{StaticResource SmallLabel}" Text="Ready-made formats" />
+        <WrapPanel x:Name="PresetsPanel" Margin="0,0,0,-6" />
+
+        <TextBlock Style="{StaticResource SmallLabel}"
+                   Text="Your format: drag the parts into the order you want. Click a part to change it, or what's between two parts (space, comma, slash…)" />
+        <Border BorderThickness="1" CornerRadius="4" Padding="6,6,6,0" MinHeight="58" Background="{DynamicResource ControlAltFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}">
+            <Grid>
+                <WrapPanel x:Name="PartsPanel" Background="Transparent" AllowDrop="True" DragOver="Parts_DragOver" DragLeave="Parts_DragLeave"
+                           Drop="Parts_Drop" AutomationProperties.Name="Parts of the date and time, in order" />
+                <TextBlock x:Name="NoPartsText" VerticalAlignment="Center" Margin="4,0,4,6" FontSize="12" TextWrapping="Wrap"
+                           IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Text="Nothing yet: click the parts below in the order you want them." />
+            </Grid>
+        </Border>
+
+        <TextBlock Style="{StaticResource SmallLabel}" Margin="2,8,0,2" Text="It will look like this" />
+        <TextBlock x:Name="ExampleText" Margin="2,0,0,0" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock x:Name="NoteText" Style="{StaticResource SmallLabel}" Margin="2,4,0,0" />
+
+        <!-- The part that's chosen: earlier, later, how it's written, remove -->
+        <Grid x:Name="PartRow" Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="EarlierButton" Padding="9,6" Click="Earlier_Click" ToolTip="Move it earlier" AutomationProperties.Name="Move earlier">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE76B;" />
+            </Button>
+            <Button x:Name="LaterButton" Grid.Column="1" Margin="4,0,8,0" Padding="9,6" Click="Later_Click" ToolTip="Move it later" AutomationProperties.Name="Move later">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE76C;" />
+            </Button>
+            <ComboBox x:Name="StyleCombo" Grid.Column="2" HorizontalAlignment="Stretch" SelectionChanged="StyleCombo_SelectionChanged"
+                      ToolTip="How this part is written" AutomationProperties.Name="How this part is written" />
+            <Button x:Name="RemoveButton" Grid.Column="3" Margin="8,0,0,0" Padding="12,5" Click="Remove_Click" Content="Remove" />
+        </Grid>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource SmallLabel}" Text="Add a part (it goes at the end)" />
+            <Button x:Name="ClearButton" Grid.Column="1" Margin="8,8,0,4" Padding="10,2" Content="Start over" Click="Clear_Click"
+                    ToolTip="Take all the parts out, then click the ones you want in order" />
+        </Grid>
+        <WrapPanel x:Name="AddPanel" Margin="0,0,0,-6" />
+
+    </StackPanel>
+</UserControl>

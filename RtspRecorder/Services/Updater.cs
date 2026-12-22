@@ -139,6 +139,48 @@ internal static class Updater
         return false;
     }
 
+    /// <summary>
+    /// Another Setup (or the uninstaller) of the app is open, such as one started by hand: an update waits for it, as two
+    /// putting files in at once could leave a mix of two versions.
+    /// </summary>
+    public static bool OtherSetupRunning()
+    {
+        try
+        {
+            if (Mutex.TryOpenExisting(App.SetupMutexName, out var mutex))
+            {
+                mutex.Dispose();
+                return true;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true; // it's there, run by an administrator
+        }
+        catch
+        {
+            // Not known: looked for by name.
+        }
+        // Setup up to version 1.15.0 doesn't say it's running
+        bool found = false;
+        foreach (var p in Process.GetProcesses())
+        {
+            using (p)
+            {
+                try
+                {
+                    found |= p.ProcessName.StartsWith(Releases.InstallerPrefix, StringComparison.OrdinalIgnoreCase) &&
+                             p.ProcessName.Contains("Setup", StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    // It just ended.
+                }
+            }
+        }
+        return found;
+    }
+
     // ------------------------------------------------------------------ the newest release
 
     /// <summary>The newest release on GitHub. Throws an <see cref="UpdateException"/> with a readable message when there's none to be had.</summary>
@@ -285,6 +327,7 @@ internal static class Updater
             foreach (var file in Directory.EnumerateFiles(DownloadFolder))
             {
                 var name = Path.GetFileName(file);
+                if (UpdateLogs.IsOne(name)) continue; // masked and moved to the logs folder first
                 bool stale = name.EndsWith(".part", StringComparison.OrdinalIgnoreCase)
                     ? DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1)
                     : VersionOf(name) is not { } v || v <= CurrentVersion;

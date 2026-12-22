@@ -117,7 +117,6 @@ public partial class MainWindow : Window
             _overlaySaveTimer.Stop();
             _settings.Save();
         };
-        TimestampFormatCombo.ItemsSource = TimestampOverlay.FormatExamples(DateTime.Now);
         OverlayCard.DataContext = _settings.Overlay;
         OverlayEncoderCombo.DataContext = _settings.Overlay;   // in Settings > Performance
         PreviewOverlay.Settings = _settings.Overlay;
@@ -155,6 +154,7 @@ public partial class MainWindow : Window
         AppLog.DeleteOldLogs(TimeSpan.FromDays(30));
         MaskPrivateNames();
         AppendLog(LogReport.StartLine, LogKind.Info);
+        if (AppSettings.LoadTrouble is { } trouble) AppendLog(trouble.Text, trouble.Kind);
         _ = Task.Run(() => FontCatalog.Families); // read the installed fonts before the Overlay card needs them
         UpdateFfmpegStatus();
         LoadExistingFiles();
@@ -243,6 +243,8 @@ public partial class MainWindow : Window
         _fullscreenHotkey?.Dispose();
         _tray?.Dispose();
         _alerts.Dispose();
+        _keepAwake.Dispose();
+        StopMovingForExit();
         _previewWanted = false;
         var stop = EnqueuePlayer(() => _player.Stop());
         if (stop.Wait(TimeSpan.FromSeconds(3)))
@@ -451,6 +453,7 @@ public partial class MainWindow : Window
         ConnectIcon.Text = "";
         AppendLog("Preview: connecting to " + RtspUrl.Mask(url));
         PlayPreview(url);
+        UseCamera(now: true);
         RaiseStreamStateChanged();
         return true;
     }
@@ -659,6 +662,8 @@ public partial class MainWindow : Window
 
         OutputFolderBox.Text = folder;
         SaveSettingsFromUi();
+        UseCamera(); // (detection goes by whether the camera can turn)
+        _detections.Options = DetectionOptionsNow();
 
         // The date/time and text overlay, drawn by FFmpeg (which means re-encoding the video).
         string? videoFilter = null;
@@ -718,6 +723,7 @@ public partial class MainWindow : Window
             : "one continuous file";
         AppendLog($"Recording started: {RecordingOptions.Extension(options.Format).ToUpperInvariant()}, {splitText}, to {folder}");
         AppendLog($"Using FFmpeg: {ffmpeg}");
+        StartWatchingRecording();
 
         try
         {
@@ -816,7 +822,7 @@ public partial class MainWindow : Window
                 if (origin < _runStart) _runStart = origin;
             }
         }
-        _sessionFiles.Add(file);
+        if (!_sessionFiles.Contains(file)) _sessionFiles.Add(file);
         _sessionFileCount++;
         NoFilesText.Visibility = Visibility.Collapsed;
 
@@ -875,10 +881,12 @@ public partial class MainWindow : Window
         RecordingOptionsPanel.IsEnabled = !active;
         FfmpegPathBox.IsEnabled = !active;
         UrlBox.IsEnabled = !active;
+        FindCamerasButton.IsEnabled = !active;
         UserBox.IsEnabled = !active;
         PasswordInput.IsEnabled = !active;
         TransportCombo.IsEnabled = !active;
 
+        KeepPcAwake(active);
         RecBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         Title = active ? "● REC — Ready RTSP Viewer/Recorder" : "Ready RTSP Viewer/Recorder";
         UpdateTray();
@@ -1017,10 +1025,12 @@ public partial class MainWindow : Window
     {
         _tick++;
         if (_recorder != null) UpdateRecordingStats();
+        WatchRecording();
         if (_tick % 5 == 0) UpdateFreeSpace();
         if (_tick % 1800 == 0 && _settings.PruneEnabled) _ = RunPruneAsync(announce: false); // every 30 minutes
         if (_tick % 60 == 0) _ = RunSpaceCheckAsync(announce: false); // every minute
         if (_tick % 10 == 0) WeatherTick();
+        if (ClockFormat.ChangesAtNoon(_settings.Overlay.Timestamp.Parts)) UpdateRecordingWeather(); // (am/pm is written out)
 
         if (_previewPlaying && _tick % 2 == 0)
         {
@@ -1123,7 +1133,7 @@ public partial class MainWindow : Window
         DetectAnimalsCheck.IsChecked = d.Animals;
         DetectSensitivityCombo.SelectedIndex = d.Sensitivity;
         DetectDeviceCombo.SelectedIndex = d.UseGraphicsCard ? 0 : 1;
-        _detections.Options = d.ToOptions();
+        _detections.Options = DetectionOptionsNow();
         _detections.UseGraphicsCard = d.UseGraphicsCard;
         UpdateCloseUpUi();
     }
@@ -1160,7 +1170,7 @@ public partial class MainWindow : Window
     {
         _settings.Detection.CloseUp = area;
         _settings.Save();
-        _detections.Options = _settings.Detection.ToOptions();
+        _detections.Options = DetectionOptionsNow();
         AppendLog(area is { } a
             ? $"Detection: looking closer at part of the picture ({a.W:P0} x {a.H:P0}, {Where(a)}), from the next recording file."
             : "Detection: no longer looking closer at part of the picture.");
@@ -1255,7 +1265,7 @@ public partial class MainWindow : Window
         d.UseGraphicsCard = DetectDeviceCombo.SelectedIndex != 1;
         _settings.Save();
 
-        _detections.Options = d.ToOptions();
+        _detections.Options = DetectionOptionsNow();
         _detections.UseGraphicsCard = d.UseGraphicsCard;
         if (d.Enabled && !wasEnabled)
         {

@@ -26,15 +26,6 @@ public enum OverlayAlign
     Right,
 }
 
-public enum TimestampFormat
-{
-    YearMonthDay,     // 2026-11-28 14:05:09
-    DayMonthYear,     // 28/11/2026 14:05:09
-    MonthDayYear12h,  // 11/28/2026 02:05:09 PM (or 2:05:09 PM, see TimestampOverlay.HourWithoutZero)
-    WeekdayDate,      // Sat 28 Nov 2026 14:05:09
-    TimeOnly,         // 14:05:09
-}
-
 public enum OverlayEncoder
 {
     /// <summary>The graphics card's H.264 encoder if there is one that works, otherwise x264.</summary>
@@ -213,11 +204,9 @@ public abstract class OverlayItem : ObservableSettings
     protected static string EscapeForDrawtext(string text) => text.Replace("\\", "\\\\").Replace("%", "\\%");
 }
 
-public sealed class TimestampOverlay : OverlayItem
+public sealed class TimestampOverlay : OverlayItem, IJsonOnDeserialized
 {
-    private TimestampFormat _format;
-    private bool _twoLines;
-    private bool _hourWithoutZero;
+    private string? _parts;
     private WeatherOptions _weather = new();
 
     /// <summary>Between the time and the weather when they share a line.</summary>
@@ -244,46 +233,43 @@ public sealed class TimestampOverlay : OverlayItem
 
     private void OnWeatherChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(Weather));
 
-    public TimestampFormat Format
+    /// <summary>The parts of the date and time, in the order they appear (see <see cref="ClockFormat"/>).</summary>
+    public string Parts
     {
-        get => _format;
+        get => _parts ?? ClockFormat.Default;
         set
         {
-            if (!Set(ref _format, value)) return;
-            OnPropertyChanged(nameof(FormatIndex));
-            OnPropertyChanged(nameof(HasDate));
+            var parts = ClockFormat.Normalize(value);
+            if (parts == _parts) return;
+            _parts = parts;
+            OnPropertyChanged();
             OnPropertyChanged(nameof(TwelveHour));
         }
     }
 
-    /// <summary>The format includes a date (so it can go on its own line).</summary>
-    [JsonIgnore] public bool HasDate => Format != TimestampFormat.TimeOnly;
+    // Settings from before 1.16, when a format was picked from a list: only read, and carried on with.
+    [JsonPropertyName("Format"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TimestampFormat? OldFormat { get => null; set => _oldFormat = value; }
 
-    /// <summary>Date on one line and the time below it.</summary>
-    public bool TwoLines
+    [JsonPropertyName("TwoLines"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OldTwoLines { get => null; set => _oldTwoLines = value; }
+
+    [JsonPropertyName("HourWithoutZero"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? OldHourWithoutZero { get => null; set => _oldHourWithoutZero = value; }
+
+    [JsonPropertyName("DateSeparator"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldDateSeparator { get => null; set => _oldDateSeparator = value; }
+
+    private TimestampFormat? _oldFormat;
+    private bool? _oldTwoLines, _oldHourWithoutZero;
+    private string? _oldDateSeparator;
+
+    /// <summary>The settings have been read: older ones become a format.</summary>
+    void IJsonOnDeserialized.OnDeserialized()
     {
-        get => _twoLines;
-        set { if (Set(ref _twoLines, value)) OnPropertyChanged(nameof(LinesIndex)); }
+        if (_parts != null) _parts = ClockFormat.WithDateSeparator(_parts, _oldDateSeparator);
+        else if (_oldFormat is { } format) _parts = ClockFormat.FromOld(format, _oldHourWithoutZero ?? false, _oldTwoLines ?? false);
     }
-
-    /// <summary>12-hour time without the hour's leading zero: 2:05:09 PM rather than 02:05:09 PM.</summary>
-    public bool HourWithoutZero
-    {
-        get => _hourWithoutZero;
-        set => Set(ref _hourWithoutZero, value);
-    }
-
-    [JsonIgnore] public int FormatIndex { get => (int)Format; set => Format = (TimestampFormat)Math.Clamp(value, 0, 4); }
-    [JsonIgnore] public int LinesIndex { get => TwoLines ? 1 : 0; set => TwoLines = value == 1; }
-
-    /// <summary>Example of each format, in the order of <see cref="TimestampFormat"/>.</summary>
-    public static IReadOnlyList<string> FormatExamples(DateTime now) =>
-        Enum.GetValues<TimestampFormat>().Select(f =>
-        {
-            var (date, time, _, _) = Pattern(f, hourWithoutZero: false);
-            var c = CultureInfo.InvariantCulture;
-            return date.Length == 0 ? now.ToString(time, c) : now.ToString(date, c) + " " + now.ToString(time, c);
-        }).ToList();
 
     public override IReadOnlyList<string> PreviewLines(DateTime now) =>
         WithWeather(ClockLines(now), Weather.CurrentText(TwelveHour), Weather.Side);
@@ -296,29 +282,13 @@ public sealed class TimestampOverlay : OverlayItem
         ClockLines(DateTime.Now).Count + (Weather.IsOn && Weather.Side is WeatherSide.Below or WeatherSide.Above ? 1 : 0);
 
     /// <summary>The clock reads 02:05 PM, so the sun's times do too.</summary>
-    [JsonIgnore] public bool TwelveHour => Format == TimestampFormat.MonthDayYear12h;
+    [JsonIgnore] public bool TwelveHour => ClockFormat.IsTwelveHour(Parts);
 
     /// <summary>The date and time alone.</summary>
-    public IReadOnlyList<string> ClockLines(DateTime now)
-    {
-        var (date, time, _, _) = Pattern(Format, HourWithoutZero);
-        var c = CultureInfo.InvariantCulture;
-        if (date.Length == 0) return [now.ToString(time, c)];
-        return TwoLines
-            ? [now.ToString(date, c), now.ToString(time, c)]
-            : [now.ToString(date, c) + " " + now.ToString(time, c)];
-    }
+    public IReadOnlyList<string> ClockLines(DateTime now) => ClockFormat.Lines(Parts, now);
 
     /// <summary>The date and time alone, for FFmpeg.</summary>
-    public IReadOnlyList<string> ClockFfmpegLines()
-    {
-        var (_, _, date, time) = Pattern(Format, HourWithoutZero);
-        if (date.Length == 0) return [Clock(time)];
-        return TwoLines ? [Clock(date), Clock(time)] : [Clock(date + " " + time)];
-
-        // Inside %{...} a colon separates arguments, so the ones in the format are escaped.
-        static string Clock(string strftime) => "%{localtime:" + strftime.Replace(":", "\\:") + "}";
-    }
+    public IReadOnlyList<string> ClockFfmpegLines() => ClockFormat.FfmpegLines(Parts, DateTime.Now);
 
     /// <summary>The weather line for FFmpeg (escaped), or null when there's none to show.</summary>
     public string? WeatherFfmpegText() => Weather.CurrentText(TwelveHour) is { } text ? EscapeForDrawtext(text) : null;
@@ -348,18 +318,6 @@ public sealed class TimestampOverlay : OverlayItem
         }
         return lines;
     }
-
-    // .NET patterns use the invariant culture so they match FFmpeg's strftime (C locale: English names, AM/PM).
-    // %#I is the hour without its leading zero in Windows' strftime, which FFmpeg's drawtext uses.
-    private static (string NetDate, string NetTime, string StrfDate, string StrfTime) Pattern(TimestampFormat f, bool hourWithoutZero) => f switch
-    {
-        TimestampFormat.DayMonthYear => ("dd/MM/yyyy", "HH:mm:ss", "%d/%m/%Y", "%H:%M:%S"),
-        TimestampFormat.MonthDayYear12h when hourWithoutZero => ("MM/dd/yyyy", "h:mm:ss tt", "%m/%d/%Y", "%#I:%M:%S %p"),
-        TimestampFormat.MonthDayYear12h => ("MM/dd/yyyy", "hh:mm:ss tt", "%m/%d/%Y", "%I:%M:%S %p"),
-        TimestampFormat.WeekdayDate => ("ddd dd MMM yyyy", "HH:mm:ss", "%a %d %b %Y", "%H:%M:%S"),
-        TimestampFormat.TimeOnly => ("", "HH:mm:ss", "", "%H:%M:%S"),
-        _ => ("yyyy-MM-dd", "HH:mm:ss", "%Y-%m-%d", "%H:%M:%S"),
-    };
 }
 
 public sealed class TextOverlay : OverlayItem

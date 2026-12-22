@@ -251,7 +251,7 @@ public static class LogReport
         try
         {
             return Directory.Exists(AppLog.Folder)
-                ? Directory.GetFiles(AppLog.Folder, "update-*.txt").OrderBy(File.GetLastWriteTime).TakeLast(3).ToList()
+                ? Directory.GetFiles(AppLog.Folder, Services.UpdateLogs.Pattern).OrderBy(File.GetLastWriteTime).TakeLast(3).ToList()
                 : [];
         }
         catch

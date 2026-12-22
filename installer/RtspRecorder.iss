@@ -12,6 +12,10 @@
 ; /DTestBuild makes an installer for trying updates without touching a real install: another name, ID, folder and
 ; running-app name (test copies set RTSPRECORDER_APP_MUTEX=RtspRecorder_AppRunning_Test), and no old shortcuts removed.
 ; /DTestFail (with /DTestBuild) makes one that stops before installing. /DStageDir=<folder> takes the app from there.
+;
+; /DManifest=<file> (build.ps1 makes it) lists the SHA-256 of every file in the stage folder. With it, an update leaves
+; alone the files that are the same already (nearly all of them: the .NET runtime, VLC, the model), so the app is back
+; sooner. Without it, every file is put in again.
 
 #ifdef TestBuild
   #define AppName      "Ready RTSP Viewer/Recorder Test"
@@ -36,6 +40,12 @@
   #define AppMutexName "RtspRecorder_AppRunning_Test"
 #else
   #define AppMutexName "RtspRecorder_AppRunning"
+#endif
+; Held by this Setup and the uninstaller while they're open (App.xaml.cs, SetupMutexName): see OnlySetup in [Code].
+#ifdef TestBuild
+  #define SetupMutexName "RtspRecorder_SetupRunning_Test"
+#else
+  #define SetupMutexName "RtspRecorder_SetupRunning"
 #endif
 #ifndef StageDir
   #define StageDir "stage"
@@ -83,6 +93,9 @@ MinVersion=10.0.17763
 ; by the app itself waits for it to close, and reopens it afterwards).
 CloseApplications=yes
 RestartApplications=no
+; Windows is asked who uses the app's program only, not every one of its 1,400 files (that took 3 to 11 seconds, with
+; the app closed): only the app itself uses those.
+CloseApplicationsFilter={#AppExeName}
 
 OutputDir=Output
 #ifdef TestBuild
@@ -112,17 +125,24 @@ Name: "viewerstartup"; Description: "Start {#ViewerName} when I sign in to Windo
 Name: "ffmpeg"; Description: "Install FFmpeg with winget (needed for recording; uses the internet)"; GroupDescription: "FFmpeg was not found on this PC:"; Check: OfferFfmpegInstall
 
 [Files]
-Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,DirectML.Debug.dll,{#FullOnlyFiles}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#StageDir}\Microsoft.AspNetCore.*"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
-Source: "{#StageDir}\Microsoft.Extensions.*"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
-Source: "{#StageDir}\Microsoft.ML.OnnxRuntime.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
-Source: "{#StageDir}\onnxruntime*.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
-Source: "{#StageDir}\DirectML.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull
-Source: "{#StageDir}\Models\*"; DestDir: "{app}\Models"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsFull
+; First what changes with every version: everything is packed in one piece, so what comes after the last file an update
+; needs isn't even unpacked.
+#ifdef Manifest
+Source: "{#Manifest}"; DestName: "files.sha256"; Flags: dontcopy
+#endif
 Source: "{#ViewerMarker}"; DestDir: "{app}"; Flags: ignoreversion; Check: IsViewerOnly
 Source: "ThirdPartyNotices.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "licenses\*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\RtspRecorder.*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion
+; The rest: only what's new or different (IsNew)
+Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,DirectML.Debug.dll,\RtspRecorder.*,{#FullOnlyFiles}"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsNew
+Source: "{#StageDir}\Microsoft.AspNetCore.*"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull and IsNew
+Source: "{#StageDir}\Microsoft.Extensions.*"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull and IsNew
+Source: "{#StageDir}\Microsoft.ML.OnnxRuntime.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull and IsNew
+Source: "{#StageDir}\onnxruntime*.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull and IsNew
+Source: "{#StageDir}\DirectML.dll"; DestDir: "{app}"; Flags: ignoreversion; Check: IsFull and IsNew
+Source: "{#StageDir}\Models\*"; DestDir: "{app}\Models"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: IsFull and IsNew
 
 [InstallDelete]
 #ifndef TestBuild
@@ -169,6 +189,89 @@ var
   TypePage: TWizardPage;
   FullRadio, ViewerRadio: TNewRadioButton;
   ViewerOnlyChoice: Boolean;
+
+{ ---------------------------------------------------------------- only the files that are new or different
+
+  The manifest has a line per file of this version, "<path>=<SHA-256>". A file that's there with the very same content
+  is left as it is. Only over an installation Setup made before (so the uninstaller knows the file already), and never
+  for the app's own files, which always go in. Files are compared by content, not by date or version, so a damaged or
+  changed one is replaced. }
+
+var
+  Manifest, SameFiles, OtherFiles: TStringList;
+
+procedure LoadManifest;
+begin
+#ifdef Manifest
+  if Manifest <> nil then Exit;
+  Manifest := TStringList.Create;
+  SameFiles := TStringList.Create;
+  OtherFiles := TStringList.Create;
+  try
+    ExtractTemporaryFile('files.sha256');
+    Manifest.LoadFromFile(ExpandConstant('{tmp}\files.sha256'));
+  except
+    Log('The list of files could not be read, so every file is put in: ' + GetExceptionMessage);
+    Manifest.Clear;
+  end;
+  Manifest.Sorted := True;
+  SameFiles.Sorted := True;
+  OtherFiles.Sorted := True;
+#endif
+end;
+
+{ Is the file at Folder\Name the same as this version's? (Looked at once: Setup asks several times.) }
+function IsSame(const Folder, Name: String): Boolean;
+var
+  Path: String;
+begin
+  Path := AddBackslash(Folder) + Name;
+  Result := SameFiles.IndexOf(Path) >= 0;
+  if Result or (OtherFiles.IndexOf(Path) >= 0) then Exit;
+  try
+    Result := FileExists(Path) and (Manifest.IndexOf(Name + '=' + GetSHA256OfFile(Path)) >= 0);
+  except
+    Result := False;
+  end;
+  if Result then
+    SameFiles.Add(Path)
+  else
+    OtherFiles.Add(Path);
+end;
+
+{ Compares the installed files while the app is still closing for an update, so that doesn't take any time later. }
+procedure CompareFiles(const Folder: String);
+var
+  I: Integer;
+  Name: String;
+begin
+  LoadManifest;
+  if (Manifest = nil) or not FileExists(AddBackslash(Folder) + 'unins000.dat') then Exit;
+  for I := 0 to Manifest.Count - 1 do
+  begin
+    Name := Manifest[I];
+    IsSame(Folder, Copy(Name, 1, Pos('=', Name) - 1));
+  end;
+  Log(Format('%d of %d files are the same already.', [SameFiles.Count, Manifest.Count]));
+end;
+
+{ Check for a file: it's new, or different from the one that's there. }
+function IsNew: Boolean;
+var
+  Folder, Path: String;
+begin
+  Result := True;
+  LoadManifest;
+  if (Manifest = nil) or (Manifest.Count = 0) then Exit;
+  try
+    Folder := AddBackslash(ExpandConstant('{app}'));
+    Path := ExpandConstant(CurrentFileName);
+  except
+    Exit; { asked before the folder is known }
+  end;
+  if (CompareText(Copy(Path, 1, Length(Folder)), Folder) = 0) and FileExists(Folder + 'unins000.dat') then
+    Result := not IsSame(Folder, Copy(Path, Length(Folder) + 1, Length(Path)));
+end;
 
 { ---------------------------------------------------------------- full installation or viewer only
 
@@ -447,6 +550,7 @@ var
 
 const
   SYNCHRONIZE = $00100000;
+  WAIT_TIMEOUT = $00000102;
   SW_SHOWNOACTIVATE = 4;
 
 function OpenProcess(Access: DWORD; Inherit: BOOL; ProcessId: DWORD): THandle;
@@ -455,6 +559,8 @@ function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
+function CreateMutex(Attributes: Integer; InitialOwner: BOOL; Name: String): THandle;
+  external 'CreateMutexW@kernel32.dll stdcall';
 
 { Waits (up to 2 minutes) for the app that started this update to close. }
 procedure WaitForUpdatingCopy;
@@ -486,9 +592,41 @@ begin
   Result := CheckForMutexes('{#AppMutexName}');
 end;
 
+{ One Setup or uninstaller at a time: an update can go in as the app exits, just when you're installing a version by
+  hand, and two putting files in at once could leave a mix of both. The later one waits for the other to finish: a
+  silent one for up to 2 minutes, then it stops without changing anything; otherwise a message says so. An update the
+  app comes back from waits only 10 seconds, as nothing is recorded meanwhile (the app also looks before starting one).
+  Held until this Setup ends. The app doesn't start an update while it's there (Updater.OtherSetupRunning). }
+function OnlySetup(Silent: Boolean): Boolean;
+var
+  Handle: THandle;
+  Wait: DWORD;
+begin
+  Result := True;
+  Handle := CreateMutex(0, False, '{#SetupMutexName}');
+  if Handle = 0 then Exit;
+  if (UpdateMode = 'auto') or (UpdateMode = 'click') then
+    Wait := 10000
+  else if Silent then
+    Wait := 120000
+  else
+    Wait := 3000;
+  while WaitForSingleObject(Handle, Wait) = WAIT_TIMEOUT do
+  begin
+    Log('Another Setup of the app is still at work.');
+    if Silent or (SuppressibleMsgBox('Another Setup of {#AppName} is running. It may be an update that is going in by itself, which takes a few seconds.' + #13#10#13#10 +
+        'Wait for it to finish (or close it), then click Retry.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY) then
+    begin
+      CloseHandle(Handle);
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
 { Like AppMutex: while the app runs, ask to close it (OK) or stop (Cancel). Silent with /SUPPRESSMSGBOXES, it
   stops without changing anything. An update started by the app first gives it up to 2 minutes to close. }
-function AppClosed(const RunningMessage: String): Boolean;
+function AppClosed(const RunningMessage: String; Silent: Boolean): Boolean;
 var
   Waited: Integer;
 begin
@@ -506,7 +644,8 @@ begin
       Log('The app has closed for the update.');
   end;
 
-  Result := True;
+  Result := OnlySetup(Silent);
+  if not Result then Exit;
   while AppRunning do
   begin
     if SuppressibleMsgBox(FmtMessage(RunningMessage, ['{#AppName}']), mbError, MB_OKCANCEL, IDCANCEL) <> IDOK then
@@ -522,7 +661,9 @@ begin
   UpdateMode := Lowercase(ExpandConstant('{param:UPDATE|}'));
   if (UpdateMode <> 'auto') and (UpdateMode <> 'click') and (UpdateMode <> 'exit') then
     UpdateMode := '';
-  Result := AppClosed(SetupMessage(msgSetupAppRunningError));
+  if RestartAppPath <> '' then
+    CompareFiles(ExtractFileDir(RestartAppPath));
+  Result := AppClosed(SetupMessage(msgSetupAppRunningError), WizardSilent);
 end;
 
 #ifdef TestFail
@@ -535,7 +676,7 @@ end;
 
 function InitializeUninstall: Boolean;
 begin
-  Result := AppClosed(SetupMessage(msgUninstallAppRunningError));
+  Result := AppClosed(SetupMessage(msgUninstallAppRunningError), UninstallSilent);
 end;
 
 procedure DeinitializeSetup;

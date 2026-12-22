@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using LibVLCSharp.Shared;
 using RtspRecorder.Services.Detection;
+using RtspRecorder.Services.Onvif;
 using RtspRecorder.Services.Web;
 
 namespace RtspRecorder.Services.Remote;
@@ -343,6 +344,29 @@ internal sealed class RemoteRecorder : IViewerHost, IDetectionView, IDisposable
     // (the viewer app's settings are its Connection window, which Connect opens)
     bool IViewerHost.HasSettings => false;
     void IViewerHost.OpenSettings() { }
+
+    // ------------------------------------------------------------------ IViewerHost: moving the camera
+
+    public PtzInfo? CameraMoves => IsConnected ? _status!.Camera.Move : null;
+
+    public Task<string?> MoveCameraAsync(CameraMove move, string hold) =>
+        AskCameraAsync("api/camera/move", new { pan = move.Pan, tilt = move.Tilt, zoom = move.Zoom, hold });
+
+    public Task<string?> StopCameraAsync(string hold) => AskCameraAsync("api/camera/stop", new { hold });
+
+    public Task<string?> CameraGoToAsync(string? preset) => AskCameraAsync("api/camera/goto", new { preset });
+
+    private async Task<string?> AskCameraAsync(string path, object body)
+    {
+        try
+        {
+            return await _client.PostAsync(path, body, _stop.Token);
+        }
+        catch (SignInNeededException)
+        {
+            return $"{Address} asked to sign in again.";
+        }
+    }
 
     // ------------------------------------------------------------------ IViewerHost: recording
 

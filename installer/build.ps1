@@ -24,13 +24,22 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 dotnet publish $project -c Release -r win-x64 --self-contained true -o $stage --nologo
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
+# Every file's SHA-256, so an update leaves alone the ones that are the same already (see IsNew in RtspRecorder.iss)
+Write-Host 'Listing the files...'
+$manifest = Join-Path $installerDir 'Output\files.sha256'
+New-Item -ItemType Directory -Force (Split-Path $manifest) | Out-Null
+$lines = Get-ChildItem $stage -Recurse -File | Where-Object Extension -ne '.pdb' | ForEach-Object {
+    $_.FullName.Substring($stage.Length + 1) + '=' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+[System.IO.File]::WriteAllLines($manifest, [string[]]$lines, (New-Object System.Text.UTF8Encoding($true)))
+
 Write-Host 'Compiling the installer...'
-& $iscc /Q (Join-Path $installerDir 'RtspRecorder.iss')
+& $iscc /Q "/DManifest=$manifest" (Join-Path $installerDir 'RtspRecorder.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
 if ($TestInstaller) {
     Write-Host 'Compiling the test installer...'
-    & $iscc /Q /DTestBuild ("/O" + (Join-Path $installerDir 'Output\test')) (Join-Path $installerDir 'RtspRecorder.iss')
+    & $iscc /Q /DTestBuild "/DManifest=$manifest" ("/O" + (Join-Path $installerDir 'Output\test')) (Join-Path $installerDir 'RtspRecorder.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation of the test installer failed.' }
 }
 

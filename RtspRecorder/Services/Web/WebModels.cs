@@ -1,4 +1,5 @@
 using RtspRecorder.Services.Detection;
+using RtspRecorder.Services.Onvif;
 
 namespace RtspRecorder.Services.Web;
 
@@ -21,6 +22,11 @@ internal interface IWebApp
     /// <summary>Queues recordings (file names in the recordings folder) to be checked for people and vehicles.</summary>
     Task<string> CheckRecordingsAsync(IReadOnlyList<string> fileNames, string who);
     Task StopChecksAsync();
+
+    // Moving the camera (see CameraControl): null when done, otherwise why not.
+    Task<string?> MoveCameraAsync(CameraMove move, string hold, string who);
+    Task<string?> StopCameraAsync(string hold);
+    Task<string?> CameraGoToAsync(string? preset, string who);
 
     Task<LiveSource?> LiveSourceAsync();
     Task<string?> FfmpegAsync();
@@ -60,7 +66,8 @@ internal sealed record WebStatus(
 /// <summary>How far the viewer's skip buttons jump (seconds), as set in the desktop viewer.</summary>
 internal sealed record WebViewer(double Back, double Forward);
 
-internal sealed record WebCamera(bool Configured, string? Host, bool Ffmpeg);
+/// <summary>Move: what the camera can do when it comes to moving (null: it can't, or this PC has an older version).</summary>
+internal sealed record WebCamera(bool Configured, string? Host, bool Ffmpeg, PtzInfo? Move = null);
 
 internal sealed record WebRecording(
     bool Active, bool Stopping, string State, string Text, long? Since, string? File, long? FileSince,
@@ -123,6 +130,21 @@ internal sealed class WebLogin
 {
     public string? Password { get; set; }
     public bool Remember { get; set; }
+}
+
+/// <summary>A button that moves the camera is held (sent again and again), or let go; Hold names the press.</summary>
+internal sealed class WebMoveRequest
+{
+    public double Pan { get; set; }
+    public double Tilt { get; set; }
+    public double Zoom { get; set; }
+    public string? Hold { get; set; }
+}
+
+/// <summary>Go to a position saved in the camera; no preset: its home position.</summary>
+internal sealed class WebGoToRequest
+{
+    public string? Preset { get; set; }
 }
 
 internal sealed class WebCheckRequest

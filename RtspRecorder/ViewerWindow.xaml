@@ -15,6 +15,10 @@
         <SolidColorBrush x:Key="ReplayBrush" Color="#0F6CBD" />
         <SolidColorBrush x:Key="PlaybackBrush" Color="#8764B8" />
         <SolidColorBrush x:Key="IdleBadgeBrush" Color="#5A5A5A" />
+        <!-- A button under the mouse (or with its menu open), and pressed: see-through grey, so it's as easy to see in
+             dark mode, in light mode and over the picture in full screen (the theme's own are barely there) -->
+        <SolidColorBrush x:Key="HoverShadeBrush" Color="#66575757" />
+        <SolidColorBrush x:Key="PressShadeBrush" Color="#99575757" />
 
         <Style x:Key="Icon" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
@@ -22,48 +26,102 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <!-- Buttons never take keyboard focus, so Space and the arrow keys always reach the player. -->
-        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <!-- The viewer's buttons are flat: no shade or outline until the mouse is on one, it's pressed, or its menu
+             is open (a toggle that's on has the accent colour). A template of our own, as the theme's sets its hover and
+             press colours past the button's Background. -->
+        <Style x:Key="FlatButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <!-- Never takes keyboard focus, so Space and the arrow keys always reach the player -->
             <Setter Property="Focusable" Value="False" />
-            <Setter Property="Height" Value="36" />
-            <Setter Property="MinWidth" Value="40" />
-            <Setter Property="Padding" Value="10,0" />
-            <Setter Property="Margin" Value="0,0,6,0" />
-            <!-- Greyed out when it can't be used (say, the playback buttons during auto play): the panel's white text and
-                 icons would otherwise look the same as when it can -->
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding Border.CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter RecognizesAccessKey="True" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
+                <DataTrigger Binding="{Binding ContextMenu.IsOpen, RelativeSource={RelativeSource Self}, FallbackValue=False}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource HoverShadeBrush}" />
+                </DataTrigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource HoverShadeBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource PressShadeBrush}" />
+                </Trigger>
+                <!-- Greyed out when it can't be used (say, the playback buttons during auto play): the panel's white text
+                     and icons would otherwise look the same as when it can -->
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Opacity" Value="0.4" />
                 </Trigger>
             </Style.Triggers>
         </Style>
 
+        <!-- The same for toggles, while they're off (on, they keep the theme's accent colour) -->
+        <Style x:Key="FlatToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Style.Triggers>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsChecked" Value="False" />
+                        <Condition Property="IsMouseOver" Value="True" />
+                    </MultiTrigger.Conditions>
+                    <Setter Property="Background" Value="{StaticResource HoverShadeBrush}" />
+                </MultiTrigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsChecked" Value="False" />
+                        <Condition Property="IsPressed" Value="True" />
+                    </MultiTrigger.Conditions>
+                    <Setter Property="Background" Value="{StaticResource PressShadeBrush}" />
+                    <Setter Property="BorderBrush" Value="Transparent" />
+                </MultiTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="Margin" Value="0,0,2,0" />
+        </Style>
+
         <!-- The Clip button while a clip is being marked ("End clip"): red, bold and taller than the other buttons, so
              it stands out. The extra height reaches into the space above and below the row, so nothing else moves.
-             Its own colours for hover and press (the theme's would turn it grey). -->
+             Its own colours for hover and press (the flat buttons' shade would turn it grey). -->
         <Style x:Key="EndClipButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
-            <Style.Resources>
-                <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#F0303F" />
-                <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#C50F1F" />
-                <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#C50F1F" />
-                <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#A80D1A" />
-                <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
-                <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#E6FFFFFF" />
-            </Style.Resources>
             <Setter Property="Background" Value="{StaticResource RecRedBrush}" />
             <Setter Property="BorderBrush" Value="#C50F1F" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Height" Value="46" />
             <Setter Property="Padding" Value="14,0" />
-            <Setter Property="Margin" Value="0,-5,6,-5" />
+            <Setter Property="Margin" Value="0,-5,2,-5" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#F0303F" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#C50F1F" />
+                    <Setter Property="BorderBrush" Value="#A80D1A" />
+                    <Setter Property="Foreground" Value="#E6FFFFFF" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Quick save and Adjust clip length, by a find's text: in the Activity list and the timeline's hover card
              (icons; the card adds Auto play forward and reverse), and on auto play's bar (with words). Quick save turns
              while saving, then shows a tick. -->
-        <Style x:Key="ClipActionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Focusable" Value="False" />
+        <Style x:Key="ClipActionButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
             <Setter Property="Height" Value="28" />
@@ -193,23 +251,72 @@
             </WrapPanel>
         </DataTemplate>
 
-        <Style x:Key="BarToggle" TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Height" Value="36" />
-            <Setter Property="MinWidth" Value="40" />
-            <Setter Property="Padding" Value="10,0" />
+        <!-- The two halves of the Live / Replay switch: the one that's on is lit (its colours are set in code). Its own
+             template, as the shade under the mouse lies over the half's colour. -->
+        <Style x:Key="SwitchHalf" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="10,0,10,1" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding Border.CornerRadius}" />
+                            <Border x:Name="Shade" Background="White" Opacity="0" CornerRadius="{TemplateBinding Border.CornerRadius}" />
+                            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Shade" Property="Opacity" Value="0.09" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Shade" Property="Opacity" Value="0.16" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
-        <Style x:Key="PanelTab" TargetType="RadioButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
-            <Setter Property="Focusable" Value="False" />
+        <Style x:Key="SwitchLeft" TargetType="Button" BasedOn="{StaticResource SwitchHalf}">
+            <Setter Property="Border.CornerRadius" Value="4,0,0,4" />
+        </Style>
+        <Style x:Key="SwitchRight" TargetType="Button" BasedOn="{StaticResource SwitchHalf}">
+            <Setter Property="Border.CornerRadius" Value="0,4,4,0" />
+        </Style>
+
+        <!-- The buttons that move the camera, on their dark pad over the picture (white, whatever the theme) -->
+        <Style x:Key="PadButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Height" Value="42" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Border.CornerRadius" Value="6" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#48FFFFFF" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#80FFFFFF" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="BarToggle" TargetType="ToggleButton" BasedOn="{StaticResource FlatToggle}">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinWidth" Value="32" />
+            <Setter Property="Padding" Value="7,0" />
+        </Style>
+
+        <Style x:Key="PanelTab" TargetType="RadioButton" BasedOn="{StaticResource FlatToggle}">
             <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
-        <Style x:Key="PanelButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Focusable" Value="False" />
+        <Style x:Key="PanelButton" TargetType="Button" BasedOn="{StaticResource FlatButton}">
             <Setter Property="Height" Value="32" />
             <Setter Property="MinWidth" Value="32" />
             <Setter Property="Padding" Value="6,0" />
@@ -252,12 +359,86 @@
                          at the top of the picture, when it's been moved there -->
                     <Border x:Name="OverlayAutoPlayHost" VerticalAlignment="Bottom" Padding="0,0,0,12" Visibility="Collapsed" />
                     <Border x:Name="OverlayAutoPlayTopHost" VerticalAlignment="Top" Padding="0,0,0,10" Visibility="Collapsed" />
+                    <!-- Moving the camera, for cameras that can (see ViewerWindow.Move.cs) -->
+                    <Border x:Name="MovePad" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20" Padding="8" CornerRadius="10"
+                            Background="#C0181818" BorderBrush="#40FFFFFF" BorderThickness="1" Visibility="Collapsed"
+                            AutomationProperties.Name="Move the camera">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <UniformGrid x:Name="MoveArrows" Rows="3" Columns="3">
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="-1,1,0" AutomationProperties.Name="Up and left">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="13" Text="&#xE76B;" RenderTransformOrigin="0.5,0.5">
+                                            <TextBlock.RenderTransform><RotateTransform Angle="45" /></TextBlock.RenderTransform>
+                                        </TextBlock>
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="0,1,0" ToolTip="Up (Alt+↑)" AutomationProperties.Name="Up">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="18" Text="&#xE70E;" />
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="1,1,0" AutomationProperties.Name="Up and right">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="13" Text="&#xE70E;" RenderTransformOrigin="0.5,0.5">
+                                            <TextBlock.RenderTransform><RotateTransform Angle="45" /></TextBlock.RenderTransform>
+                                        </TextBlock>
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="-1,0,0" ToolTip="Left (Alt+←)" AutomationProperties.Name="Left">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="18" Text="&#xE76B;" />
+                                    </local:HoldButton>
+                                    <Grid>
+                                        <Button x:Name="HomeButton" Style="{StaticResource PadButton}" Click="Home_Click"
+                                                ToolTip="The camera's home position" AutomationProperties.Name="Home position">
+                                            <TextBlock Style="{StaticResource Icon}" FontSize="16" Text="&#xE80F;" />
+                                        </Button>
+                                    </Grid>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="1,0,0" ToolTip="Right (Alt+→)" AutomationProperties.Name="Right">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="18" Text="&#xE76C;" />
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="-1,-1,0" AutomationProperties.Name="Down and left">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="13" Text="&#xE70D;" RenderTransformOrigin="0.5,0.5">
+                                            <TextBlock.RenderTransform><RotateTransform Angle="45" /></TextBlock.RenderTransform>
+                                        </TextBlock>
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="0,-1,0" ToolTip="Down (Alt+↓)" AutomationProperties.Name="Down">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="18" Text="&#xE70D;" />
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="1,-1,0" AutomationProperties.Name="Down and right">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="13" Text="&#xE76C;" RenderTransformOrigin="0.5,0.5">
+                                            <TextBlock.RenderTransform><RotateTransform Angle="45" /></TextBlock.RenderTransform>
+                                        </TextBlock>
+                                    </local:HoldButton>
+                                </UniformGrid>
+                                <StackPanel x:Name="ZoomButtons" Margin="6,0,0,0" VerticalAlignment="Center">
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="0,0,1" ToolTip="Zoom in (Alt and +)" AutomationProperties.Name="Zoom in">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="17" Text="&#xE8A3;" />
+                                    </local:HoldButton>
+                                    <local:HoldButton Style="{StaticResource PadButton}" Tag="0,0,-1" Margin="0,8,0,0" ToolTip="Zoom out (Alt and −)" AutomationProperties.Name="Zoom out">
+                                        <TextBlock Style="{StaticResource Icon}" FontSize="17" Text="&#xE71F;" />
+                                    </local:HoldButton>
+                                </StackPanel>
+                            </StackPanel>
+                            <DockPanel Margin="4,4,0,0">
+                                <Button x:Name="PositionsButton" DockPanel.Dock="Right" Style="{StaticResource PadButton}" Height="32" Click="Positions_Click"
+                                        ToolTip="Go to a position saved in the camera" AutomationProperties.Name="Positions">
+                                    <TextBlock Style="{StaticResource Icon}" FontSize="15" Text="&#xE707;" />
+                                </Button>
+                                <TextBlock Text="Speed" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="2,0,6,0" />
+                                <Slider x:Name="MoveSpeedSlider" MinWidth="70" VerticalAlignment="Center" Margin="0,0,6,0" Focusable="False"
+                                        Minimum="10" Maximum="100" Value="50" SmallChange="10" LargeChange="20"
+                                        ValueChanged="MoveSpeed_ValueChanged" ToolTip="How fast the camera moves" AutomationProperties.Name="Speed" />
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <!-- What Live and Replay have to say: pops up for a couple of seconds, then fades away -->
+                    <Border x:Name="NotePopup" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Padding="28,16,28,18"
+                            CornerRadius="8" Background="#F0181818" BorderBrush="#50FFFFFF" BorderThickness="1"
+                            IsHitTestVisible="False" Visibility="Collapsed" Opacity="0">
+                        <TextBlock x:Name="NoteText" Foreground="White" FontSize="22" FontWeight="SemiBold" TextAlignment="Center"
+                                   TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+                    </Border>
                 </Grid>
             </vlc:VideoView>
         </Border>
 
         <!-- ============ Recordings list (beside the video; over it in full screen) ============ -->
-        <Border x:Name="WindowedFilesHost" Grid.Column="1" Width="360" Visibility="Collapsed" BorderThickness="1,0,0,0"
+        <local:FillHeightBorder x:Name="WindowedFilesHost" Grid.Column="1" Width="360" Visibility="Collapsed" BorderThickness="1,0,0,0"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
             <Grid x:Name="FilesPanel" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
                 <Grid.RowDefinitions>
@@ -417,7 +598,7 @@
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            Text="Double-click a recording to play it here. Right-click for more." />
             </Grid>
-        </Border>
+        </local:FillHeightBorder>
 
         <!-- ============ Control panel (below the video; on top of it in full screen) ============ -->
         <Border x:Name="WindowedPanelHost" Grid.Row="1" Grid.ColumnSpan="2">
@@ -633,6 +814,7 @@
                             </StackPanel>
                         </Button>
                         <Button x:Name="RecordButton" Style="{StaticResource BarButton}" Click="RecordButton_Click"
+                                AutomationProperties.Name="{Binding Text, ElementName=RecordText}"
                                 ToolTip="Start or stop recording (Ctrl+R)">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse x:Name="RecordDot" Width="12" Height="12" Fill="{StaticResource RecRedBrush}"
@@ -656,7 +838,7 @@
                                 ToolTip="Previous frame (,)">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE892;" />
                         </Button>
-                        <Button x:Name="PlayPauseButton" Style="{StaticResource BarButton}" MinWidth="52" Click="PlayPauseButton_Click"
+                        <Button x:Name="PlayPauseButton" Style="{StaticResource BarButton}" MinWidth="40" Click="PlayPauseButton_Click"
                                 ToolTip="Pause or play (Space)">
                             <TextBlock x:Name="PlayPauseIcon" Style="{StaticResource Icon}" FontSize="18" Text="&#xE769;" />
                         </Button>
@@ -670,47 +852,66 @@
                                 <TextBlock Style="{StaticResource Icon}" Text="&#xEB9D;" Margin="6,0,0,0" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="LiveButton" Style="{StaticResource BarButton}" Margin="0" Click="LiveButton_Click"
-                                ToolTip="Jump back to the live stream (L or End)">
+                        <!-- How fast recordings play: ¼× to 16× (the live picture always plays at 1×) -->
+                        <Button x:Name="SpeedButton" Style="{StaticResource BarButton}" MinWidth="40" Click="SpeedButton_Click"
+                                AutomationProperties.Name="Speed">
+                            <TextBlock x:Name="SpeedText" Text="1×" VerticalAlignment="Center" />
+                        </Button>
+                        <!-- Live | Replay: which of the two is on the screen (lit); see UpdateLiveSwitch -->
+                        <Button x:Name="LiveButton" Style="{StaticResource SwitchLeft}" Margin="4,0,0,0"
+                                Click="LiveButton_Click" AutomationProperties.Name="Live" ToolTip="The live picture (L or End)">
                             <StackPanel Orientation="Horizontal">
-                                <Ellipse Width="8" Height="8" Fill="{StaticResource LiveBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <Ellipse x:Name="LiveDot" Width="10" Height="10" Margin="0,1,7,0" VerticalAlignment="Center" />
                                 <TextBlock Text="Live" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="ReplayButton" Style="{StaticResource SwitchRight}" Margin="0"
+                                Click="ReplayButton_Click" AutomationProperties.Name="Replay"
+                                ToolTip="Replay: click the timeline where you want it to start">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="ReplayDot" Width="10" Height="10" Margin="0,1,7,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Replay" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
 
                     <!-- Recordings list, snapshot, sound, full screen -->
                     <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
-                        <ToggleButton x:Name="FilesToggle" Style="{StaticResource BarToggle}" Margin="0,0,6,0" Checked="FilesToggle_Changed" Unchecked="FilesToggle_Changed"
+                        <ToggleButton x:Name="FilesToggle" Style="{StaticResource BarToggle}" Margin="0,0,2,0" Checked="FilesToggle_Changed" Unchecked="FilesToggle_Changed"
                                       ToolTip="Show the recordings in the recordings folder">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="FilesIcon" Style="{StaticResource Icon}" Text="&#xE8FD;" Margin="0,0,8,0" />
                                 <TextBlock x:Name="FilesLabel" Text="Files" VerticalAlignment="Center" />
                             </StackPanel>
                         </ToggleButton>
+                        <!-- Only for cameras that can be moved -->
+                        <ToggleButton x:Name="MoveToggle" Style="{StaticResource BarToggle}" Margin="0,0,2,0" Checked="MoveToggle_Changed" Unchecked="MoveToggle_Changed" Visibility="Collapsed"
+                                      ToolTip="Move the camera: shows its buttons over the live picture (P)" AutomationProperties.Name="Move the camera">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE7C2;" />
+                        </ToggleButton>
+                        <!-- Clip and Snapshot show only their icons (End clip, while a clip is being marked, says so) -->
                         <Button x:Name="ClipButton" Style="{StaticResource BarButton}" Click="ClipButton_Click"
+                                AutomationProperties.Name="Clip"
                                 ToolTip="Save part of the recordings as a clip: press here (or C) where it should start, then again where it should end">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="ClipIcon" Style="{StaticResource Icon}" Text="&#xE8C6;" Margin="0,0,8,0" />
-                                <TextBlock x:Name="ClipLabel" Text="Clip" VerticalAlignment="Center" />
+                                <TextBlock x:Name="ClipIcon" Style="{StaticResource Icon}" Text="&#xE8C6;" />
+                                <TextBlock x:Name="ClipLabel" Text="End clip" VerticalAlignment="Center" Visibility="Collapsed" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="SnapshotButton" Style="{StaticResource BarButton}" Click="SnapshotButton_Click"
+                                AutomationProperties.Name="Snapshot"
                                 ToolTip="Save the picture on screen to the recordings folder (S)">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="SnapshotIcon" Style="{StaticResource Icon}" Text="&#xE722;" Margin="0,0,8,0" />
-                                <TextBlock x:Name="SnapshotLabel" Text="Snapshot" VerticalAlignment="Center" />
-                            </StackPanel>
+                            <TextBlock x:Name="SnapshotIcon" Style="{StaticResource Icon}" Text="&#xE722;" />
                         </Button>
                         <ToggleButton x:Name="MuteToggle" Style="{StaticResource BarToggle}" Click="MuteToggle_Click"
                                       ToolTip="Mute (M)">
                             <TextBlock x:Name="MuteIcon" Style="{StaticResource Icon}" Text="&#xE767;" />
                         </ToggleButton>
-                        <Slider x:Name="VolumeSlider" Width="125" Margin="8,0,4,0" VerticalAlignment="Center"
+                        <Slider x:Name="VolumeSlider" Width="125" Margin="4,0,4,0" VerticalAlignment="Center"
                                 Minimum="0" Maximum="125" Value="80" SmallChange="5" LargeChange="10" Focusable="False"
                                 ValueChanged="VolumeSlider_ValueChanged"
                                 ToolTip="Volume, up to 125 % like VLC; above 100 % boosts quiet audio (↑ / ↓)" />
-                        <TextBlock x:Name="VolumeText" Width="42" VerticalAlignment="Center" FontSize="12" Text="80%"
+                        <TextBlock x:Name="VolumeText" Width="36" VerticalAlignment="Center" FontSize="12" Text="80%"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                         <Button x:Name="FullscreenButton" Style="{StaticResource BarButton}" Click="FullscreenButton_Click"
                                 ToolTip="Full screen (double-click the picture, F11 or F; Esc to leave)">

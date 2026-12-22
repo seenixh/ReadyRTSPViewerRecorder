@@ -181,11 +181,28 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0">
+            <Grid Grid.Column="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <TextBlock Style="{StaticResource TopLabel}" Text="Stream URL" />
-                <TextBox x:Name="UrlBox" KeyDown="UrlBox_KeyDown" LostFocus="UrlBox_LostFocus"
+                <TextBox x:Name="UrlBox" Grid.Row="1" KeyDown="UrlBox_KeyDown" LostFocus="UrlBox_LostFocus"
                          ToolTip="e.g. rtsp://192.168.1.20:554/stream1  —  credentials can go in the URL or in the fields to the right" />
-            </StackPanel>
+                <Button x:Name="FindCamerasButton" Grid.Row="1" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Stretch"
+                        Click="FindCameras_Click" ToolTipService.ShowOnDisabled="True"
+                        AutomationProperties.Name="Find cameras"
+                        ToolTip="Find the cameras on your network, and fill in the address of the one you choose">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="FindCamerasIcon" Style="{StaticResource Icon}" Text="&#xE721;" />
+                        <TextBlock x:Name="FindCamerasText" Text="Find cameras" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
 
             <StackPanel Grid.Column="2">
                 <TextBlock Style="{StaticResource TopLabel}" Text="Username (optional)" />
@@ -578,32 +595,7 @@
                                                     <TextBlock TextWrapping="Wrap" Text="Show the date and time on the video" />
                                                 </CheckBox>
                                                 <StackPanel IsEnabled="{Binding Timestamp.Enabled}">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="10" />
-                                                            <ColumnDefinition Width="*" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <StackPanel>
-                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Format" />
-                                                            <ComboBox x:Name="TimestampFormatCombo" HorizontalAlignment="Stretch"
-                                                                      SelectedIndex="{Binding Timestamp.FormatIndex}" />
-                                                        </StackPanel>
-                                                        <StackPanel Grid.Column="2">
-                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Lines" />
-                                                            <ComboBox HorizontalAlignment="Stretch" SelectedIndex="{Binding Timestamp.LinesIndex}"
-                                                                      IsEnabled="{Binding Timestamp.HasDate}"
-                                                                      ToolTip="Two lines puts the date above the time">
-                                                                <ComboBoxItem Content="One line" />
-                                                                <ComboBoxItem Content="Two lines" />
-                                                            </ComboBox>
-                                                        </StackPanel>
-                                                    </Grid>
-                                                    <CheckBox x:Name="HourWithoutZeroCheck" Margin="0,10,0,0" IsChecked="{Binding Timestamp.HourWithoutZero}"
-                                                              Visibility="{Binding Timestamp.TwelveHour, Converter={StaticResource BoolToVisibility}}"
-                                                              ToolTip="For example 2:05:09 PM rather than 02:05:09 PM">
-                                                        <TextBlock TextWrapping="Wrap" Text="Hour without a leading zero (2:05:09 PM)" />
-                                                    </CheckBox>
+                                                    <local:ClockFormatEditor DataContext="{Binding Timestamp}" />
                                                     <local:OverlayStyleEditor DataContext="{Binding Timestamp}" />
                                                 </StackPanel>
 
@@ -928,6 +920,9 @@
                                                              LostFocus="AlertText_LostFocus" KeyDown="AlertText_KeyDown" />
                                                     <TextBlock Text="minutes" VerticalAlignment="Center" />
                                                 </StackPanel>
+
+                                                <TextBlock Style="{StaticResource Hint}" Margin="0,10,0,0"
+                                                           Text="You're also told when nothing has been recorded for a minute though it should be (the camera is gone, say), when it's recording again, and when the recordings drive is almost full." />
 
                                                 <StackPanel x:Name="PhonePanel" Margin="0,6,0,0">
                                                     <Grid Margin="0,8,0,0">

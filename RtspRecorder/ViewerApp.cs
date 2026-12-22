@@ -49,7 +49,9 @@ internal sealed class ViewerApp : IUpdateHost
     public void Start(UpdateResume? resume, bool restarted)
     {
         LogPrivacy.AddPrivateHost(_settings.Remote.Address); // (the recording PC's name, wherever it comes up)
+        AppLog.DeleteOldLogs(TimeSpan.FromDays(30));
         AppLog.Write(LogReport.StartLine, LogKind.Info);
+        if (AppSettings.LoadTrouble is { } trouble) AppLog.Write(trouble.Text, trouble.Kind);
         var outcome = Updates.Start(restarted);
         // Restarted by an update that a version before 1.10.0 started (it didn't note the version it was installing)
         if (outcome == UpdateRecord.Outcome.None && resume != null && Releases.ParseVersion(resume.To) is { } target)
@@ -202,6 +204,7 @@ internal sealed class ViewerApp : IUpdateHost
         else if (waited < TimeSpan.FromDays(7) && _viewer?.IsWatchingRecording == true)
             waitingFor = "the viewer to go back to the live picture";
         else if (Updater.OtherCopiesRunning()) waitingFor = "the other copies of the app to close";
+        else if (Updater.OtherSetupRunning()) waitingFor = "the Setup that's open to finish";
         else if (_viewer?.WindowState != WindowState.Minimized && UserActivity.IdleTime() < IdleBeforeInstall)
             waitingFor = "the PC not to be in use for 10 minutes";
         return waitingFor == null;

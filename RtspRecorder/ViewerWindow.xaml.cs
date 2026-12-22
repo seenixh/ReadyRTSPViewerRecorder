@@ -166,6 +166,8 @@ public partial class ViewerWindow : Window
         ContextMenuService.SetShowOnDisabled(BackButton, true);
         ContextMenuService.SetShowOnDisabled(ForwardButton, true);
         UpdateStepUi();
+        SetUpSpeed();
+        SetUpMoving();
 
         FilesListBox.ItemsSource = main.FolderFiles;
         main.FolderFiles.CollectionChanged += OnFolderFilesChanged;
@@ -249,6 +251,7 @@ public partial class ViewerWindow : Window
         _host.Settings.ViewerVolume = (int)Math.Round(VolumeSlider.Value);
         _host.Settings.ViewerMuted = MuteToggle.IsChecked == true;
         _host.Settings.ViewerFilesOpen = _filesOpen;
+        StopMoving();
         _host.Settings.Save();
         base.OnClosing(e);
     }
@@ -298,10 +301,12 @@ public partial class ViewerWindow : Window
     {
         int generation = ++_generation;
         LiveOverlay.VideoSize = Size.Empty; // until the new picture's size is known
+        float rate = PlayerRate; // (the speed for a recording, 1 for live: the player may keep the last media's)
         Enqueue(() =>
         {
             if (generation != Volatile.Read(ref _generation)) return;
             using (var media = createMedia()) _player.Play(media);
+            if (Math.Abs(_player.Rate - rate) > 0.001f) _player.SetRate(rate);
             Dispatcher.InvokeAsync(() =>
             {
                 if (generation == _generation) _startedGeneration = generation;
@@ -322,6 +327,8 @@ public partial class ViewerWindow : Window
             if (!_liveActive) return;
             _livePlaying = true;
             _liveAttempt = 0;
+            if (_announceLive) ShowNote("LIVE VIEW ACTIVE");
+            _announceLive = false;
         }
         else if (_pauseWhenPlaying)
         {
@@ -332,6 +339,7 @@ public partial class ViewerWindow : Window
         }
         HidePlaceholder();
         ApplyAudio();
+        ApplyRate();
         UpdateUi();
     }
 
@@ -699,6 +707,7 @@ public partial class ViewerWindow : Window
         _mode = mode;
         _liveActive = false;
         _livePlaying = false;
+        _announceLive = false;
         _liveFrozenAt = null;
         _pauseWhenPlaying = false;
         _replayPaused = false;
@@ -804,7 +813,11 @@ public partial class ViewerWindow : Window
 
     private void Step(TimeSpan delta)
     {
-        if (_mode == Mode.Live && delta > TimeSpan.Zero) return; // already live
+        if (_mode == Mode.Live && delta > TimeSpan.Zero)
+        {
+            ShowStatus(WatchingLive ? "This is live: there's nothing ahead to jump to." : "There's nothing ahead to jump to.");
+            return;
+        }
         SeekTo(CurrentPosition() + delta);
     }
 
@@ -1354,7 +1367,7 @@ public partial class ViewerWindow : Window
     }
 
 
-    private readonly List<(Button Button, System.Windows.Shapes.Ellipse Dot, TextBlock Label, DetectionCategory Kind, string Name)> _kindToggles = [];
+    private readonly List<(Button Button, System.Windows.Shapes.Ellipse Dot, DetectionCategory Kind, string Name)> _kindToggles = [];
 
     /// <summary>People, Vehicles, Animals (left of the next-file countdown), each in its colour: a click shows or hides
     /// that kind on the timeline and in the Activity list (kept).</summary>
@@ -1369,30 +1382,29 @@ public partial class ViewerWindow : Window
             var label = new TextBlock { Text = name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
             var button = new Button
             {
-                Style = (Style)FindResource("PanelButton"), Height = 28, Padding = new Thickness(8, 0, 8, 0),
-                Margin = new Thickness(KindsPanel.Children.Count == 0 ? 0 : 4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+                Style = (Style)FindResource("PanelButton"), Height = 28, Padding = new Thickness(5, 0, 5, 0),
+                Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, // (close together: they're one group)
                 Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, label } },
             };
             ToolTipService.SetShowOnDisabled(button, true);
             System.Windows.Automation.AutomationProperties.SetName(button, name);
             button.Click += (_, _) => SetViewerShows(kind, !ViewerShows(kind));
             KindsPanel.Children.Add(button);
-            _kindToggles.Add((button, dot, label, kind, name));
+            _kindToggles.Add((button, dot, kind, name));
         }
     }
 
     /// <summary>Each kind's toggle: shown (a filled dot), hidden (a ring, dimmed), or not marked at all (detection is
-    /// set not to: it can't be shown).</summary>
+    /// set not to: it can't be shown; greyed out).</summary>
     private void UpdateKindsUi()
     {
-        foreach (var (button, dot, label, kind, name) in _kindToggles)
+        foreach (var (button, dot, kind, name) in _kindToggles)
         {
             bool marked = _host.Shows(kind), shown = marked && ViewerShows(kind);
             var colour = TimelineMarks.BrushFor(kind);
             dot.Fill = shown ? colour : null;
             dot.Stroke = colour;
-            label.TextDecorations = marked && !shown ? TextDecorations.Strikethrough : null;
-            ((UIElement)button.Content).Opacity = shown ? 1 : marked ? 0.55 : 0.35;
+            ((UIElement)button.Content).Opacity = marked && !shown ? 0.55 : 1; // (not marked: its style dims a disabled button)
             button.IsEnabled = marked;
             string lower = name.ToLowerInvariant();
             button.ToolTip = !marked ? $"{name} aren't marked: detection is set not to look for {lower} (Settings, Detection)."
@@ -1923,6 +1935,7 @@ public partial class ViewerWindow : Window
         else if (_mode == Mode.File) SetBadge("PLAYBACK", "PlaybackBrush");
         else if (_liveFrozenAt != null) SetBadge("PAUSED", "IdleBadgeBrush");
         else SetBadge("LIVE", _livePlaying ? "LiveBrush" : "IdleBadgeBrush");
+        UpdateLiveSwitch();
 
         // Next-file countdown
         if (_host.NextFileCountdown() is { } countdown)
@@ -1966,13 +1979,13 @@ public partial class ViewerWindow : Window
         bool auto = AutoPlaying;
         PlayPauseButton.IsEnabled = !auto && (playingFile || _livePlaying || _liveFrozenAt != null);
         BackButton.IsEnabled = !auto && (playingFile || RecordingTimeline() != null || (range && !rangeEmpty));
-        ForwardButton.IsEnabled = !auto && playingFile;
+        ForwardButton.IsEnabled = !auto; // (never greyed out at live: a click there says there's nothing ahead)
         bool canStep = playingFile ? !_replayEnded : _livePlaying || _liveFrozenAt != null;
         NextFrameButton.IsEnabled = !auto && canStep;
         PrevFrameButton.IsEnabled = !auto && canStep && (playingFile || (recording && RecordingTimeline() != null));
         UpdateSeekTips(auto);
         UpdateFileName();
-        LiveButton.IsEnabled = connected && (playingFile || _liveFrozenAt != null || !_livePlaying);
+        UpdateSpeedUi();
         SnapshotButton.IsEnabled = PictureShowing;
 
         // The overlay on the live picture (recordings already have it drawn in).
@@ -1981,6 +1994,7 @@ public partial class ViewerWindow : Window
         LiveOverlay.ShowText = liveShowing && overlay.ShowOnLive;
         LiveOverlay.FixedTime = _liveFrozenAt;
 
+        UpdateMoving();
         UpdateDetectionMarks(whole);
     }
 
@@ -2030,6 +2044,61 @@ public partial class ViewerWindow : Window
         return text;
     }
 
+    // ------------------------------------------------------------------ the Live / Replay switch
+
+    private static readonly Brush LiveHalf = FrozenBrush(0x0D, 0x0D, 0x0D), ReplayHalf = FrozenBrush(0x07, 0x28, 0x45),
+        OffText = FrozenBrush(0x8A, 0x8A, 0x8A), OffDot = FrozenBrush(0x5D, 0x5D, 0x5D);
+
+    private static Brush FrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>
+    /// Lights Live while the live picture is on (its dot turns red once it plays), and Replay while a recording is.
+    /// Neither is lit while the live picture is paused or there's no connection.
+    /// </summary>
+    private void UpdateLiveSwitch()
+    {
+        bool replay = _mode != Mode.Live, live = !replay && _liveActive && _liveFrozenAt == null;
+        LiveButton.Background = LiveHalf;
+        LiveButton.Foreground = live ? System.Windows.Media.Brushes.White : OffText;
+        LiveDot.Fill = live && _livePlaying ? (Brush)FindResource("LiveBrush") : OffDot;
+        ReplayButton.Background = replay ? (Brush)FindResource("ReplayBrush") : ReplayHalf;
+        ReplayButton.Foreground = replay ? System.Windows.Media.Brushes.White : OffText;
+        ReplayDot.Fill = replay ? System.Windows.Media.Brushes.White : OffDot;
+        System.Windows.Automation.AutomationProperties.SetItemStatus(LiveButton, live ? "active" : "not active");
+        System.Windows.Automation.AutomationProperties.SetItemStatus(ReplayButton, replay ? "active" : "not active");
+    }
+
+    /// <summary>Live was asked for: say so when its picture is there.</summary>
+    private bool _announceLive;
+    private int _noteId;
+
+    /// <summary>A note over the picture (also in full screen): there for a couple of seconds, then it fades away.</summary>
+    private void ShowNote(string text)
+    {
+        int id = ++_noteId;
+        NoteText.Text = text;
+        NotePopup.Visibility = Visibility.Visible;
+        // (above the middle while that says why there's no picture)
+        NotePopup.Margin = PictureShowing ? new Thickness(24) : new Thickness(24, 24, 24, 260);
+        var fade = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
+        void Key(double opacity, double seconds) => fade.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(
+            opacity, System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromSeconds(seconds))));
+        Key(1, 0.15);
+        Key(1, 2.3);
+        Key(0, 3);
+        fade.Completed += (_, _) =>
+        {
+            if (id == _noteId) NotePopup.Visibility = Visibility.Collapsed;
+        };
+        NotePopup.BeginAnimation(OpacityProperty, fade);
+        if (Updater.SeparateCopy) _host.Log($"Test: note: {text}");
+    }
+
     private void SetBadge(string text, string brushKey)
     {
         ModeText.Text = text;
@@ -2058,18 +2127,24 @@ public partial class ViewerWindow : Window
         _statusTimer.Start();
     }
 
-    /// <summary>In a narrow window, Connect, Files and Snapshot show only their icons and the volume bar is shorter.</summary>
-    private void ControlsRow_SizeChanged(object sender, SizeChangedEventArgs e)
+    /// <summary>In a narrow window, Connect and Files (and then Record) show only their icons and the volume bar is
+    /// shorter (Clip and Snapshot always show only theirs).</summary>
+    private void ControlsRow_SizeChanged(object sender, SizeChangedEventArgs e) => FitControls(e.NewSize.Width);
+
+    private void FitControls(double width)
     {
-        bool compact = e.NewSize.Width < 1180;
+        if (MoveToggle.Visibility == Visibility.Visible) width -= 36; // (a button more)
+        bool compact = width < 1180;
         var labels = compact ? Visibility.Collapsed : Visibility.Visible;
         FilesLabel.Visibility = labels;
-        SnapshotLabel.Visibility = labels;
         ConnectText.Visibility = labels;
         var iconMargin = new Thickness(0, 0, compact ? 0 : 8, 0);
-        FilesIcon.Margin = SnapshotIcon.Margin = ConnectIcon.Margin = iconMargin;
-        UpdateClipLabel(e.NewSize.Width);
-        VolumeSlider.Width = compact ? 90 : 125;
+        FilesIcon.Margin = ConnectIcon.Margin = iconMargin;
+        // Narrower still: Record, too, and the volume without its number
+        bool tight = width < 1100;
+        RecordText.Visibility = VolumeText.Visibility = tight ? Visibility.Collapsed : Visibility.Visible;
+        RecordDot.Margin = StopSquare.Margin = new Thickness(0, 0, tight ? 0 : 8, 0);
+        VolumeSlider.Width = tight ? 60 : compact ? 90 : 125;
     }
 
     // ------------------------------------------------------------------ audio
@@ -2248,6 +2323,7 @@ public partial class ViewerWindow : Window
         (OverlayFilesHost.IsVisible && OverlayFilesHost.IsMouseOver) ||
         (OverlayAutoPlayHost.IsVisible && OverlayAutoPlayHost.IsMouseOver) ||
         (OverlayAutoPlayTopHost.IsVisible && OverlayAutoPlayTopHost.IsMouseOver) ||
+        (MovePad.IsVisible && MovePad.IsMouseOver) ||
         Marks.MouseOnCard;
 
     private void TryHideControls()
@@ -2256,7 +2332,7 @@ public partial class ViewerWindow : Window
         if (!_fullscreen || _controlsHidden) return;
 
         // Never hide while the mouse is on the panels, a menu or dialog is open, or the timeline is being dragged.
-        if (MouseOnPanels || _openPopups > 0 || _dragging)
+        if (MouseOnPanels || _openPopups > 0 || _dragging || _hold != null)
         {
             _hideControlsTimer.Start();
             return;
@@ -2285,6 +2361,8 @@ public partial class ViewerWindow : Window
         if (overlay == null || ReferenceEquals(overlay, this) || ReferenceEquals(overlay, _overlayWindow)) return;
         _overlayWindow = overlay;
         overlay.PreviewKeyDown += (_, args) => HandleKey(args);
+        overlay.PreviewKeyUp += (_, args) => MoveKeyUp(args);
+        overlay.Deactivated += (_, _) => LetGoOfKeys();
         // (clicking the full-screen controls makes it the active window all the same: the Clip note goes by both)
         overlay.Activated += (_, _) => ShowClipTip();
         overlay.Deactivated += (_, _) => ClipTipWindowDeactivated();
@@ -2387,6 +2465,12 @@ public partial class ViewerWindow : Window
         if (!e.Handled) base.OnPreviewKeyDown(e);
     }
 
+    protected override void OnPreviewKeyUp(KeyEventArgs e)
+    {
+        MoveKeyUp(e);
+        if (!e.Handled) base.OnPreviewKeyUp(e);
+    }
+
     private void HandleKey(KeyEventArgs e)
     {
         if (e.Handled) return;
@@ -2403,6 +2487,8 @@ public partial class ViewerWindow : Window
 
         if (Shortcut.Matches(_host.ViewerGesture, e)) Close();
         else if (Shortcut.Matches(_host.FullscreenViewerGesture, e)) _host.OnFullscreenViewerShortcut();
+        else if (MoveKeyDown(key)) { }
+        else if (key == Key.P && none && _moves != null) OpenPad(!_padOpen);
         else if (key == Key.Space && none) TogglePause();
         else if (e.Key == Key.Left && mods == ModifierKeys.Control) JumpToEvent(next: false);
         else if (e.Key == Key.Right && mods == ModifierKeys.Control) JumpToEvent(next: true);
@@ -2416,6 +2502,9 @@ public partial class ViewerWindow : Window
         else if (e.Key == Key.S && none) TakeSnapshot();
         else if (e.Key == Key.C && none) ToggleClip();
         else if (e.Key == Key.M && none) ToggleMute();
+        else if (e.Key == Key.OemOpenBrackets && none) StepSpeed(-1);
+        else if (e.Key == Key.OemCloseBrackets && none) StepSpeed(+1);
+        else if (e.Key == Key.OemPlus && none) SetSpeed(1);
         else if (e.Key == Key.Up && none) ChangeVolume(+5);
         else if (e.Key == Key.Down && none) ChangeVolume(-5);
         else if ((e.Key == Key.F11 || e.Key == Key.F) && none) ToggleFullscreen();
@@ -2432,20 +2521,28 @@ public partial class ViewerWindow : Window
         if (_fullscreen && IsLoaded) ShowControlsForAWhile();
     }
 
+    /// <summary>The live picture is playing (not paused, not still connecting).</summary>
+    private bool WatchingLive => _mode == Mode.Live && _livePlaying && _liveFrozenAt == null;
+
     /// <summary>
     /// Live (its button, L or End): the live picture. It closes auto play (Resume goes back to it), and in Lines paged
-    /// turns to page 1, the newest finds, where now is.
+    /// turns to page 1, the newest finds, where now is. Already watching live, the picture just carries on.
     /// </summary>
     private void GoLiveIfConnected()
     {
         if (!_host.IsConnected)
         {
-            ShowStatus(_host.IsRemote ? "The live picture isn't available right now." : "Not connected. Click Connect to watch live.");
+            ShowNote(_host.IsRemote ? "The live picture isn't available right now." : "Not connected. Click Connect to watch live.");
             return;
         }
         bool closing = AutoPlaying;
         if (closing) StopAutoPlay();
-        GoLive();
+        if (WatchingLive) ShowNote("Live view already active.");
+        else
+        {
+            _announceLive = true; // (said once the picture is there)
+            GoLive();
+        }
         if (Marks.View == TimelineView.LinesPaged && Marks.Page != 0)
         {
             Marks.Page = 0;
@@ -2497,6 +2594,11 @@ public partial class ViewerWindow : Window
     private void PlayPauseButton_Click(object sender, RoutedEventArgs e) => TogglePause();
 
     private void LiveButton_Click(object sender, RoutedEventArgs e) => GoLiveIfConnected();
+
+    private void ReplayButton_Click(object sender, RoutedEventArgs e) => ShowNote(
+        _mode != Mode.Live ? "Replay already active."
+        : TimelineSlider.IsEnabled ? "Click timeline to start replay"
+        : "There's nothing recorded to replay yet.");
 
     private void SnapshotButton_Click(object sender, RoutedEventArgs e) => TakeSnapshot();
 

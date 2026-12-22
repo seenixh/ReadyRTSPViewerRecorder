@@ -84,19 +84,10 @@ public static partial class AppLog
         }
     }
 
+    /// <summary>Deletes the daily logs, and the logs of updates, that are older than that.</summary>
     public static void DeleteOldLogs(TimeSpan maxAge)
     {
-        try
-        {
-            if (!Directory.Exists(Folder)) return;
-            foreach (var file in Directory.EnumerateFiles(Folder, FilePattern))
-            {
-                if (DateTime.Now - File.GetLastWriteTime(file) > maxAge) File.Delete(file);
-            }
-        }
-        catch
-        {
-            // Ignore.
-        }
+        UpdateLogs.DeleteOld(Folder, FilePattern, maxAge);
+        UpdateLogs.DeleteOld(Folder, UpdateLogs.Pattern, maxAge);
     }
 }

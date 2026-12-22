@@ -3,6 +3,7 @@ using System.Windows.Input;
 using LibVLCSharp.Shared;
 using RtspRecorder.Services;
 using RtspRecorder.Services.Detection;
+using RtspRecorder.Services.Onvif;
 
 namespace RtspRecorder;
 
@@ -44,6 +45,20 @@ internal interface IViewerHost
 
     /// <summary>Opens the Settings page in its own window (or brings that window forward).</summary>
     void OpenSettings();
+
+    // ---------------------------------------------------------------- moving the camera
+
+    /// <summary>What the camera can do when it comes to moving; null when it can't be moved.</summary>
+    PtzInfo? CameraMoves { get; }
+
+    /// <summary>A button that moves the camera is held (called again and again until it's let go; <paramref name="hold"/>
+    /// names this press). Null, or what went wrong.</summary>
+    Task<string?> MoveCameraAsync(CameraMove move, string hold);
+
+    Task<string?> StopCameraAsync(string hold);
+
+    /// <summary>Goes to a position saved in the camera (null: its home position). Null, or what went wrong.</summary>
+    Task<string?> CameraGoToAsync(string? preset);
 
     // ---------------------------------------------------------------- recording
 

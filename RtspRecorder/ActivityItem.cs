@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
@@ -24,7 +26,17 @@ public sealed class ActivityItem : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public TimelineMark Mark { get; }
+    public TimelineMark Mark { get; private set; }
+
+    /// <summary>The same find as it is now: it gets longer (and can count more people) while it's being recorded.</summary>
+    public void Update(TimelineMark mark)
+    {
+        var old = Mark;
+        Mark = mark;
+        if (old.Count != mark.Count) OnPropertyChanged(nameof(What));
+        if (old.Start != mark.Start) OnPropertyChanged(nameof(When));
+        if (old.End - old.Start != mark.End - mark.Start) OnPropertyChanged(nameof(Length));
+    }
 
     /// <summary>Which find this is (the same find keeps its picture when the list is rebuilt).</summary>
     public string Key { get; }
@@ -105,4 +117,17 @@ public sealed class ActivityItem : INotifyPropertyChanged
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>The Activity list's finds. Many at once are put in as one change: one by one, thousands take the list seconds.</summary>
+public sealed class ActivityList : ObservableCollection<ActivityItem>
+{
+    public void ReplaceAll(IEnumerable<ActivityItem> items)
+    {
+        Items.Clear();
+        foreach (var item in items) Items.Add(item);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
 }

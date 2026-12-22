@@ -32,6 +32,7 @@ public sealed partial class FfmpegRecorder : IDisposable
     private volatile bool _serverRejectedTcp;
     private volatile bool _runHadKnownError;
     private volatile bool _encoderFailed;
+    private volatile bool _namesChange;
     private volatile string? _currentEncoder;
 
     public FfmpegRecorder(string ffmpegPath)
@@ -53,6 +54,29 @@ public sealed partial class FfmpegRecorder : IDisposable
 
     /// <summary>Why the last connection attempt failed, in plain words where the cause is recognised.</summary>
     public string? LastError { get; private set; }
+
+    /// <summary>
+    /// The same, but only when the cause is recognised: never one of FFmpeg's own lines, which can have the camera's
+    /// address in them (this goes into alerts).
+    /// </summary>
+    public string? LastCause { get; private set; }
+
+    /// <summary>Added to the names of recordings made in the hour the clock goes through twice (see <see cref="ClockChange"/>).</summary>
+    public const string RepeatSuffix = "_repeat";
+
+    /// <summary>The time zone whose clock changes count (the PC's, except in tests).</summary>
+    public TimeZoneInfo? Zone { get; init; }
+
+    /// <summary>
+    /// The clocks have gone back, or do in a moment: names need the suffix. A little early, as a file started exactly
+    /// when they go back would get the name of the one started an hour before.
+    /// </summary>
+    private bool SecondTimeRound()
+    {
+        var now = DateTime.UtcNow;
+        var zone = Zone ?? TimeZoneInfo.Local;
+        return ClockChange.RepeatAt(now, zone) != null || ClockChange.RepeatAt(now + TimeSpan.FromSeconds(3), zone) != null;
+    }
 
     public bool IsRunning => _runTask is { IsCompleted: false };
 
@@ -305,8 +329,10 @@ public sealed partial class FfmpegRecorder : IDisposable
                 _serverRejectedTcp = false;
                 _runHadKnownError = false;
                 _encoderFailed = false;
+                _namesChange = false;
                 int exitCode = await RunFfmpegOnceAsync(options, useTcp, encoder, ct).ConfigureAwait(false);
                 if (ct.IsCancellationRequested) break;
+                if (_namesChange) continue; // (straight away: nothing went wrong)
 
                 if (_serverRejectedTcp && useTcp && options.Transport == RtspTransport.Auto)
                 {
@@ -367,7 +393,11 @@ public sealed partial class FfmpegRecorder : IDisposable
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var arg in BuildArguments(options, useTcp, encoder)) psi.ArgumentList.Add(arg);
+        bool again = SecondTimeRound();
+        var named = again
+            ? options with { FilePrefix = RecordingOptions.SanitizePrefix(options.FilePrefix) + RepeatSuffix }
+            : options;
+        foreach (var arg in BuildArguments(named, useTcp, encoder)) psi.ArgumentList.Add(arg);
         _currentEncoder = encoder;
 
         Log("Starting: ffmpeg " + RtspUrl.Mask(string.Join(' ', psi.ArgumentList.Select(QuoteForDisplay))));
@@ -391,10 +421,19 @@ public sealed partial class FfmpegRecorder : IDisposable
         process.BeginErrorReadLine();
         process.BeginOutputReadLine();
 
-        using (ct.Register(() => RequestGracefulStop(process)))
+        using var ended = new CancellationTokenSource();
+        // (One continuous file gets no new names, so nothing can be overwritten and it isn't split.)
+        var names = options.SegmentLength != null ? StopWhenNamesChangeAsync(process, again, ended.Token) : Task.CompletedTask;
+        using (ct.Register(() =>
+               {
+                   SetState(RecorderState.Stopping);
+                   RequestGracefulStop(process);
+               }))
         {
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         }
+        ended.Cancel();
+        await names.ConfigureAwait(false);
 
         CompleteCurrentSegment();
         int exitCode = process.ExitCode;
@@ -402,9 +441,29 @@ public sealed partial class FfmpegRecorder : IDisposable
         return exitCode;
     }
 
+    /// <summary>
+    /// When the clocks go back, and again when the hour that happens twice is over, FFmpeg finishes its file and is
+    /// started again with the other kind of names. It misses a few seconds; carrying on would overwrite recordings.
+    /// </summary>
+    private async Task StopWhenNamesChangeAsync(Process process, bool again, CancellationToken ct)
+    {
+        try
+        {
+            while (SecondTimeRound() == again) await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // it ended by itself
+        }
+        _namesChange = true;
+        Log(again
+            ? "The hour the clocks went back is over, so new recordings have their usual names again."
+            : $"The clocks go back: recordings made in the hour that happens twice get \"{RepeatSuffix}\" in their names, so none is overwritten.");
+        RequestGracefulStop(process);
+    }
+
     private void RequestGracefulStop(Process process)
     {
-        SetState(RecorderState.Stopping);
         try
         {
             if (process.HasExited) return;
@@ -446,6 +505,7 @@ public sealed partial class FfmpegRecorder : IDisposable
             CompleteCurrentSegment();
             lock (_sync) _currentFile = path;
             LastError = null;
+            LastCause = null;
             SetState(RecorderState.Recording);
             SegmentStarted?.Invoke(path);
         }
@@ -459,7 +519,7 @@ public sealed partial class FfmpegRecorder : IDisposable
         {
             // Specific causes win over the generic "Error opening input" lines FFmpeg prints after them.
             if (known.Contains("(461)")) _serverRejectedTcp = true;
-            LastError = known;
+            LastError = LastCause = known;
             _runHadKnownError = true;
         }
         else if (!_runHadKnownError && ErrorRegex().IsMatch(line))
@@ -490,6 +550,8 @@ public sealed partial class FfmpegRecorder : IDisposable
             return "The camera didn't respond in time. Check that it's on and reachable.";
         if (line.Contains("Error number -110 ") || line.Contains("Error number -118 "))
             return "The camera's network can't be reached from this PC.";
+        if (line.Contains("No space left on device", StringComparison.OrdinalIgnoreCase))
+            return "There's no space left on the recordings drive.";
         return null;
     }
 

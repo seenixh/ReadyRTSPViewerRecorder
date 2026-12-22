@@ -15,11 +15,17 @@ public sealed class MotionMeter
     private byte[]? _previous;
     private int _width, _height;
     private int _threshold = 18;
+    private readonly bool _cameraMoves;
 
-    public MotionMeter(double framesPerSecond)
+    /// <param name="cameraMoves">The camera can pan, tilt or zoom: watch for that too (<see cref="CameraMoving"/>).</param>
+    public MotionMeter(double framesPerSecond, bool cameraMoves = false)
     {
+        _cameraMoves = cameraMoves;
         _lookBack = Math.Max(1, (int)Math.Round(framesPerSecond * 0.67));
     }
+
+    /// <summary>The camera itself is turning or zooming (or did a moment ago); never for one that can't.</summary>
+    public bool CameraMoving { get; private set; }
 
     /// <summary>Takes the next frame (BGR, <paramref name="width"/> x <paramref name="height"/>).</summary>
     public void Push(ReadOnlySpan<byte> bgr, int width, int height)
@@ -57,6 +63,7 @@ public sealed class MotionMeter
         _current = gray;
         _previous = _history.Count > _lookBack ? _history.Peek() : null;
         _threshold = _previous == null ? 18 : AdaptiveThreshold(_current, _previous);
+        CameraMoving = _cameraMoves && _previous != null && CameraMotion.Between(_previous, _current, w, h);
     }
 
     /// <summary>Share of the box's pixels (0..1) that changed noticeably since a moment ago; 0 until there's history.</summary>

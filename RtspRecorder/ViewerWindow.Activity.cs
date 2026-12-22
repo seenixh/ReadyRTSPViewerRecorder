@@ -21,7 +21,7 @@ public partial class ViewerWindow
 {
     private const int MostPicturesKept = 600;
 
-    private readonly ObservableCollection<ActivityItem> _activity = [];
+    private readonly ActivityList _activity = [];
     private readonly Dictionary<string, ImageSource?> _pictures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<ImageSource?>> _picturesComing = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _picturesStop = new();
@@ -97,23 +97,9 @@ public partial class ViewerWindow
         if (!ActivityShown) return;
         var marks = _marks.Where(m => m.File != null && m.Event != null).OrderByDescending(m => m.Start).ToList();
         bool same = marks.Count == _activity.Count;
-        for (int i = 0; same && i < marks.Count; i++)
-            same = ActivityItem.Make(marks[i]) == _activity[i].Key;
-        if (!same)
-        {
-            var old = _activity.ToDictionary(a => a.Key, StringComparer.Ordinal);
-            var selected = (ActivityListBox.SelectedItem as ActivityItem)?.Key;
-            _activity.Clear();
-            foreach (var m in marks)
-            {
-                var key = ActivityItem.Make(m);
-                var item = old.TryGetValue(key, out var kept) && ReferenceEquals(kept.Mark.File, m.File) ? kept : new ActivityItem(m);
-                ShowClipState(item);
-                item.Watched = WatchedFinds.Has(m);
-                _activity.Add(item);
-                if (key == selected) ActivityListBox.SelectedItem = item;
-            }
-        }
+        for (int i = 0; same && i < marks.Count; i++) same = SameItem(_activity[i].Mark, marks[i]);
+        if (!same) ChangeActivityList(marks);
+        for (int i = 0; i < marks.Count; i++) _activity[i].Update(marks[i]);
         NoActivityText.Text = _filterHides && _activity.Count == 0
             ? DetectionSummaryText.Text + ". To see them, change the filter (the button above the timeline)."
             : DetectionSummaryText.Text.Length > 0 && _activity.Count == 0
@@ -122,6 +108,45 @@ public partial class ViewerWindow
                 ? "Nothing found in this recording. To see more, show a longer period (the button above the timeline)."
                 : "Nothing found on this timeline.";
         NoActivityText.Visibility = _activity.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The same row (as <see cref="ActivityItem.Key"/> has it; compared like this four times a second).</summary>
+    private static bool SameItem(TimelineMark a, TimelineMark b) =>
+        a.Category == b.Category && a.Event?.Start == b.Event?.Start && a.Event?.BestAt == b.Event?.BestAt &&
+        (ReferenceEquals(a.File, b.File) || string.Equals(a.File?.Path, b.File?.Path, StringComparison.Ordinal));
+
+    /// <summary>More changes than this at once, and the list is filled anew rather than changed row by row.</summary>
+    private const int MostRowChanges = 20;
+
+    /// <summary>Makes the list show these finds, keeping the rows (and their pictures) it already has.</summary>
+    private void ChangeActivityList(List<TimelineMark> marks)
+    {
+        var old = new Dictionary<string, ActivityItem>(StringComparer.Ordinal);
+        foreach (var item in _activity) old.TryAdd(item.Key, item);
+        var keys = marks.Select(ActivityItem.Make).ToList();
+        var wanted = new HashSet<string>(keys, StringComparer.Ordinal);
+
+        // Usually a find or two is new, or has moved off the end of the period: only those rows change
+        int changes = old.Keys.Count(k => !wanted.Contains(k)) + wanted.Count(k => !old.ContainsKey(k));
+        if (changes <= MostRowChanges)
+        {
+            for (int i = _activity.Count - 1; i >= 0; i--)
+                if (!wanted.Contains(_activity[i].Key)) _activity.RemoveAt(i);
+            for (int i = 0; i < keys.Count; i++)
+                if (!old.ContainsKey(keys[i]) && i <= _activity.Count) _activity.Insert(i, NewItem(marks[i]));
+            if (_activity.Select(a => a.Key).SequenceEqual(keys, StringComparer.Ordinal)) return;
+        }
+
+        var selected = (ActivityListBox.SelectedItem as ActivityItem)?.Key;
+        _activity.ReplaceAll(marks.Select((m, i) => old.Remove(keys[i], out var kept) ? kept : NewItem(m)));
+        if (selected != null) ActivityListBox.SelectedItem = _activity.FirstOrDefault(a => a.Key == selected);
+
+        ActivityItem NewItem(TimelineMark mark)
+        {
+            var item = new ActivityItem(mark) { Watched = WatchedFinds.Has(mark) };
+            ShowClipState(item);
+            return item;
+        }
     }
 
     /// <summary>A row came into view: get its picture (made once, then kept).</summary>
@@ -462,6 +487,11 @@ public partial class ViewerWindow
         }
         menu.Opened += Menu_Opened;
         menu.Closed += Menu_Closed;
+        ViewButton.ContextMenu = menu; // (its style shades it while its menu is open)
+        menu.Closed += (_, _) =>
+        {
+            if (ViewButton.ContextMenu == menu) ViewButton.ContextMenu = null;
+        };
         menu.PlacementTarget = ViewButton;
         menu.Placement = PlacementMode.Bottom;
         menu.IsOpen = true;
@@ -626,8 +656,7 @@ public partial class ViewerWindow
             }
             _clipStart = CurrentPosition();
             ClipButton.Style = (Style)FindResource("EndClipButton");
-            ClipLabel.Text = "End clip";
-            UpdateClipLabel(ControlsRow.ActualWidth);
+            UpdateClipLabel();
             ClipButton.ToolTip = "Press here (or C) where the clip should end. Esc cancels it.";
             ShowStatus($"The clip starts at {_clipStart:HH:mm:ss}. Move to where it should end and press End clip (or C). Esc cancels it.");
             UpdateClipSpan(ShownTimeline());
@@ -655,8 +684,7 @@ public partial class ViewerWindow
         HideClipTip();
         SetDialLook(DialLook.Normal);
         ClipButton.Style = (Style)FindResource("BarButton");
-        ClipLabel.Text = "Clip";
-        UpdateClipLabel(ControlsRow.ActualWidth);
+        UpdateClipLabel();
         ClipButton.ToolTip = "Save part of the recordings as a clip: press here (or C) where it should start, then again where it should end";
         Marks.Span = null;
         if (!quiet) ShowStatus("No clip.");
@@ -828,12 +856,13 @@ public partial class ViewerWindow
         if (_clipStart != null && _dialLook == DialLook.Blinking) SetDialLook(DialLook.Held);
     }
 
-    /// <summary>In a narrow window only the icon shows, except "End clip" (it's how you finish one).</summary>
-    private void UpdateClipLabel(double width)
+    /// <summary>Only the icon shows, except "End clip" while a clip is being marked (it's how you finish one).</summary>
+    private void UpdateClipLabel()
     {
-        bool label = width >= 1180 || _clipStart != null;
+        bool label = _clipStart != null;
         ClipLabel.Visibility = label ? Visibility.Visible : Visibility.Collapsed;
         ClipIcon.Margin = new Thickness(0, 0, label ? 8 : 0, 0);
+        System.Windows.Automation.AutomationProperties.SetName(ClipButton, label ? "End clip" : "Clip");
     }
 
     /// <summary>A find saved as a clip (the window adds a little before and after).</summary>

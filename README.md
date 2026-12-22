@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.15.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.16.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.15.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.16.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -81,7 +81,8 @@ To install without any windows (for example from a script), run Setup like this 
 - The app isn't started afterwards.
 - `/LOG="C:\Temp\setup.log"` writes a log of what Setup did.
 - **Exit code:** 0 means it installed. If the app is running, a silent install stops without changing
-  anything and returns 1, so exit the app first (tray icon > **Exit**).
+  anything and returns 1, so exit the app first (tray icon > **Exit**). If another Setup of the app is still at
+  work, it waits for that one for up to 2 minutes, then does the same.
 
 To uninstall silently (this finds the uninstaller wherever the app was installed):
 
@@ -109,11 +110,15 @@ last checked), and two switches, both on unless you turn them off:
   page video or message open, no check of recordings running, no other copy of the app running, and the PC not
   used for 10 minutes (straight away if the window is in the tray or minimized). **While recording, it waits
   for the night (2 to 5 AM).** If that moment doesn't come, the night rule is dropped after 3 days and the rest
-  after 7. It also goes in when you exit the app (then the app isn't started again).
+  after 7. It also goes in when you exit the app (then the app isn't started again), unless another Setup of the
+  app is open, such as one you started yourself: only one puts files in at a time.
 
 After an update that went in by itself, the app comes back as it was, without taking the focus from what
-you're doing. That covers recording (in a new file, after a gap of about half a minute), the preview, the
-viewer, and the window in the tray or minimized. Settings and recordings are kept, and the Log tab says what happened.
+you're doing. That covers recording (in a new file, after a gap of about 10 seconds), the preview, the viewer,
+and the window in the tray or minimized. Settings and recordings are kept, and the Log tab says what happened.
+Setup compares the installed files with the new version's (by their SHA-256) while the app is closing, and puts in
+only the ones that are new or different. A version that brings a new .NET or VLC has more to put in, so its gap is
+longer.
 
 When there's a new version, the card shows what's new and these buttons:
 
@@ -126,7 +131,8 @@ With **Install updates by themselves** off, you're told once when there's a new 
 the Log tab, and as a notification when the app's icon is in the notification area), and nothing is downloaded until you click **Download and install**.
 
 If an update doesn't install, the old version starts again and says so once, and the same version is tried
-again a day later. Setup's log is in `%AppData%\RtspRecorder\logs\update-<version>.txt`.
+again a day later. Setup's log is in `%AppData%\RtspRecorder\logs\update-<version>.txt` once the app has started
+again, with personal details masked like the app's own log, and it's deleted after 30 days.
 
 - **Ready RTSP Viewer** (Viewer only) has the same card in its **Connection** window, and its logs are in
   `%AppData%\RtspRecorder\Viewer\logs`. It installs when the PC hasn't been used for 10 minutes (straight away
@@ -162,6 +168,8 @@ libraries. After that it starts in about a second.
    Leave **Transport** on **Auto** unless you have a reason to change it. In Auto, recording uses TCP and
    switches to UDP when the server doesn't accept TCP. VLC's built-in RTSP server, which many Raspberry Pi
    camera setups use, accepts only UDP.
+   Don't know the address? **Find cameras** beside it looks for the cameras on your network: see
+   [Finding cameras](#finding-cameras) below.
 2. Click **Connect** to preview the stream.
 3. In **Settings** (beside the preview), on the **Recording** card, choose:
    - **Save recordings to**: the output folder.
@@ -193,6 +201,46 @@ libraries. After that it starts in about a second.
 When the drive has less than 2 GB free, or less than you chose to keep free with nothing left to delete, the
 free space turns red, a warning shows under it, and an alert is sent if [alerts](#alerts) are on. The web
 page's Status tab shows the same.
+
+### Finding cameras
+
+**Find cameras** (beside the stream URL) lists the cameras on your network that speak ONVIF, as most network
+cameras do, so you don't need to know a camera's stream address.
+
+1. Choose a camera from the list. It shows the name and model the camera gives itself, and its address.
+2. Type the camera's username and password and click **Show streams**. A wrong password is tried only once per
+   click, as some cameras lock you out after a few.
+3. Choose a stream and click **Use this camera**. Most cameras have two: a sharp one, best for recording, and
+   a small one. The list shows each one's size, format and pictures per second, and whether the camera can be
+   moved. The app fills in the address, username and password, and connects.
+
+If a camera isn't in the list: check that it's on and on the same network as the PC, and that ONVIF is turned
+on in the camera's own settings (some also need an ONVIF user added there). Some networks don't pass the
+question on: type the camera's address under the list and click **Try it**. If Windows asks whether to allow the
+app on networks, allow it on **private networks**. Cameras without ONVIF, such as many Raspberry Pi setups,
+can't be found this way; type their stream address as before.
+
+The question goes only to your own network, never to the internet. A username and password go only to the camera
+you type them for, and signing in to list its streams never sends the password as plain text. While recording,
+the button is off, like the address.
+
+### Moving the camera
+
+For a camera that can pan, tilt or zoom (through ONVIF), the app finds that out by itself when it connects, and
+a button with four arrows shows up in the [viewer](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen), on the
+[web page](#web-page-watch-and-control-from-a-browser) and in the
+[viewer-only app](#ready-rtsp-viewer-viewer-only-on-another-pc). For other cameras there's no button.
+
+- The button (or P) shows the pad over the live picture: eight directions, zoom in and out, the camera's home
+  position, the positions saved in the camera, and how fast it moves. Only what the camera can do is shown.
+  In full screen it comes and goes with the other controls. On a phone it's under the picture.
+- **Hold** a button to move, and let go to stop; a tap moves it a little.
+- **Keys:** hold Alt with the arrow keys to turn it, and Alt with + or − to zoom.
+- It works while you watch live. If the app, the browser or the network goes away in the middle of a press,
+  the camera stops by itself within a few seconds. When two people move it at once, the newest press counts.
+- **Detection:** while such a camera turns or zooms, everything in the picture moves, so nothing new is marked
+  until it's still again. Something that was already marked is followed on.
+- Positions are saved in the camera's own app or web page, not here.
 
 ### Keep only activity
 
@@ -239,9 +287,21 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
 
 ## Overlay (date, time, weather and text on the video)
 
-- **Date and time:** pick a format (for example `2026-11-28 14:05:09` or `11/28/2026 02:05:09 PM`), on one
-  line or with the date above the time. With the 12-hour format, **Hour without a leading zero** shows
-  `2:05:09 PM` rather than `02:05:09 PM`.
+- **Date and time:** pick one of the two ready-made formats (`Sun 12/20/26 8:05:05 PM` or `Sun 20/12/26 14:55`),
+  or make your own from its parts: weekday, month, day, year, hours (12-hour, or 24-hour as **Hours (24)**),
+  minutes, seconds, AM/PM, am/pm and **New line** (what comes after it goes on the next line).
+  - **Order:** drag the parts into the order you want. Or press **Start over** and click the parts one after
+    another: each goes at the end.
+  - **Change a part:** click it for how it's written (`1`, `01`, `Jan` or `January`; `8` or `08`; `Sun` or
+    `Sunday`), ‹ and › to move it, and **Remove**.
+  - **Between two parts:** the small button there shows what separates them. Click it to choose a space, a comma
+    and a space, a slash, a dash (with or without spaces), a dot, a colon or nothing. To start with, a date in
+    numbers gets slashes (`Mon 12/21/26`), one with the month's name reads `Mon, December 21, 2026` or
+    `Mon, 21 December 2026`, and hours, minutes and seconds get colons.
+  - Under the parts, an example shows the time now in your format. A format picked in an earlier version is
+    carried over.
+  - In recordings, am/pm in small letters can change a few seconds after noon and midnight (FFmpeg only knows
+    AM/PM, so the app writes it). AM/PM changes on time.
 - **Weather:** the current weather with the date and time, for example
   `11/28/2026 02:05:09 PM   41°F · Light rain · Sunset 4:21 PM`. It has the date and time's font, size and colors
   and moves with it.
@@ -335,6 +395,8 @@ timeline: green for people, blue for vehicles, purple for animals (off by defaul
   already on the timeline; they're only hidden, so they come back if you remove the area. **Remove all**
   marks things anywhere again.
 - **Privacy:** the video is analysed on this PC; it isn't uploaded anywhere.
+- **Cameras that turn:** nothing new is marked while the camera itself turns or zooms (see
+  [Moving the camera](#moving-the-camera)). For cameras that can't, this check is off.
 - **Limits:** a car hidden for most of the short time it moves (crossing behind the pillar and the parked
   cars in a second or two) can still be missed, and so can very small, distant people: the picture is
   looked at about 0.6 times its full size, so someone at the back of the parking lot is only a few dozen
@@ -365,8 +427,17 @@ Off by default. On the **Alerts** card:
   (5 by default), so someone pottering in the garden doesn't send dozens.
 - **Send a test alert** checks it works.
 
-Alerts come while recording, when something new starts moving, not when older recordings are checked. A
-drive running out of space is alerted too.
+Alerts come while recording, when something new starts moving, not when older recordings are checked.
+
+With either kind of alert on, you're also told:
+
+- **when nothing has been recorded for a minute** though it should be, whatever the reason: the camera is
+  gone or never answered, its picture froze, the drive is full. The alert says since when and, if the app
+  knows, why. If the phone alert can't be sent (the network is often what took the camera away), it's tried
+  again until it gets through or recording is back. A camera that comes and goes is told about at most every
+  half hour;
+- **when it's recording again**, with the time that's missing;
+- **when the drive is almost full.**
 
 **Privacy:** phone alerts leave your home network: they go through the ntfy server to your phone, with the
 time, the camera's file name prefix and, if you chose it, the picture. On ntfy.sh, anyone who knows a topic's
@@ -451,6 +522,8 @@ The page works like the viewer:
   (Shift for a minute), Ctrl+Left/Right jump between activity, comma and period step one picture, L or End
   go live, Home goes to the first recording shown, S saves a picture, C marks a clip's start and end (Esc
   cancels it), M switches the sound, Up/Down change the volume and F switches full screen.
+- **Move the camera** (only for cameras that can): the button with four arrows shows the pad. See
+  [Moving the camera](#moving-the-camera).
 - **Activity:** what was found, newest first, with a picture of each. Tap one to watch it; the scissors next
   to it download it as a clip, with 5 seconds before and after. The **People**, **Vehicles** and **Animals**
   buttons above the list hide or show each kind, on the timeline and in the list (kept on that device).
@@ -475,8 +548,8 @@ Keeping it safe:
 - The page isn't encrypted (plain http), like most home cameras' own pages. To watch away from home, use a
   VPN such as [Tailscale](https://tailscale.com) or your router's VPN rather than forwarding a port to the
   internet.
-- Sign-ins, wrong passwords, downloads, and recording or settings changes made from the page are written to
-  the **Log** tab with the address they came from.
+- Sign-ins, wrong passwords, downloads, moving the camera, and recording or settings changes made from the
+  page are written to the **Log** tab with the address they came from.
 
 ## Ready RTSP Viewer (viewer only, on another PC)
 
@@ -495,7 +568,8 @@ live picture and the recordings of the PC that records, through that PC's
 It's the same viewer as on the recording PC (see [Viewer](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen)):
 live picture in its original quality (H.265 included), the timeline and activity bar with the people and
 vehicle marks, the recordings list, playing any recording, jumping, frame by frame, full screen, sound,
-**Record** and **Stop**, and checking recordings for people and vehicles. The differences:
+**Record** and **Stop**, [moving the camera](#moving-the-camera), and checking recordings for people and
+vehicles. The differences:
 
 - **Connection** (bottom left) changes the recording PC or its password, and has the Updates card (the
   version, updates and links) and **Save logs…** and **Report a problem…** (see
@@ -527,6 +601,8 @@ and works like a DVR for the current recording:
   movement. Move the mouse to bring them back. They stay up while the mouse is over them.
 - **Closing:** the **✕** button at the right end of the controls closes the viewer, including in full
   screen, where there's no title bar.
+- **Buttons:** the viewer's buttons are flat. One is shaded only while the mouse is on it, while its menu is
+  open, or while it's on (**Files** with the list open, or mute).
 - **Settings:** the gear button just left of **✕** opens the Settings page in a window of its own, in front
   (or brings that window forward if it's open already), so you can change a setting without leaving the
   viewer. Closing that window puts the page back in the main window. Ready RTSP Viewer (the viewer-only app)
@@ -621,15 +697,26 @@ and works like a DVR for the current recording:
   its settings folder.
 - **People, Vehicles, Animals:** at the right of the bar above the timeline (left of the next-file countdown),
   each in its colour. Click one to hide that kind from the timeline, the Activity list and ‹ / › (its dot
-  becomes a ring and its name is struck through), and again to show it. The summary says how many are hidden.
+  becomes a ring and its name is dimmed), and again to show it. The summary says how many are hidden.
   A kind detection isn't set to look for is greyed out. The choice is kept.
 - **Which recording:** while a find (or a recording from the list) plays, the recording's file name shows
   under the date and time, at the left of the bar above the timeline.
 - **Pause** freezes the live picture. **Play** then carries on from that moment out of the recording, so
-  nothing is missed. **Live** jumps back to the live stream.
+  nothing is missed.
+- **Live / Replay:** the switch in the middle of the buttons shows which one is on the screen: **Live** has a red
+  dot while the live picture plays, and **Replay** is lit blue while a recording does (neither while live is
+  paused). Clicking one shows a note over the picture that fades away after a couple of seconds:
+  - **Live** goes back to the live picture (**LIVE VIEW ACTIVE**), or says it's **already active**;
+  - **Replay**, while you're watching live, says to click the timeline, which is where a replay starts.
 - **Back and forward buttons:** each jumps 10 seconds by default. Right-click either one to choose another
   length (1 second to 10 minutes), or **Custom…** for any length up to 24 hours, optionally for both
-  directions. The buttons show the current length, and ← / → use the same lengths.
+  directions. The buttons show the current length, and ← / → use the same lengths. At the live picture there's
+  nothing ahead to jump to, and clicking forward says so.
+- **Speed:** the button left of **Live** (it shows the speed, 1× at first) plays recordings at ¼×, ½×, 1×,
+  1.5×, 2×, 4×, 8× or 16×; `[` and `]` go one slower or faster, and `=` back to 1×. The speed is kept, and
+  it holds as you jump around, pick a find or move on to the next recording. Auto play plays its finds at
+  it too, its countdown running that much faster or slower. The live picture always plays at 1×. You can
+  still choose a speed while watching live: it's used for the next recording you play.
 - **Frame by frame:** the |◁ and ▷| buttons (or `,` and `.`) step one frame back or forward and pause. Going
   forward uses the player itself. Going back shows the exact earlier frame, decoded by FFmpeg, so it works
   on any recording. The time then shows hundredths of a second, and **Snapshot** saves that exact frame.
@@ -648,8 +735,9 @@ and works like a DVR for the current recording:
   [activity period](#viewer-ctrlshiftv-or-ctrlshiftf-for-full-screen) to see more.
 - **Clip:** saves part of the recordings as an MP4 of its own. Use the buttons on a find in the Activity
   list, or right-click a mark on the timeline (or a find) and choose **Quick save** or **Adjust clip
-  length…**; or press **Clip** (or C) where it should start (the button becomes a big red **End clip**, the
-  round handle on the timeline turns red and glows until you grab it, and the stretch shows on the timeline),
+  length…**; or press the **Clip** button (its scissors icon, or C) where it should start (it becomes a big
+  red **End clip**, the round handle on the timeline turns red and glows until you grab it, and the stretch
+  shows on the timeline),
   move to where it should end (drag the round handle, play or jump) and press it again. A note above the
   timeline says so while you mark one: **Got it** closes it, **Don't show this again** turns it off. Esc
   cancels a clip being marked. Adjust clip length and C open the **Save a clip** window; Quick save saves
@@ -681,8 +769,11 @@ and works like a DVR for the current recording:
   the file length and red at 90 %.
 - **Record / Stop recording** and **Connect / Disconnect** control the same recording and connection as
   the main window. You can still replay the recording while disconnected.
-- **Snapshot** saves the picture on screen to the recordings folder. The file is named after the moment it
-  shows, which is useful when replaying.
+- **Snapshot** (the camera icon, or S) saves the picture on screen to the recordings folder. The file is
+  named after the moment it shows, which is useful when replaying. Clip and Snapshot show only their icons;
+  hover over one for what it does.
+- **Move the camera** (the four arrows, or P; only for cameras that can): shows the buttons to turn and zoom it
+  over the live picture. See [Moving the camera](#moving-the-camera).
 - **Volume** goes up to 125 % like VLC's; above 100 % boosts quiet audio, and the percentage turns amber.
   Volume and mute are the viewer's own settings. The small preview in the main window is silenced while
   the viewer is open, so you don't hear the sound twice.
@@ -703,7 +794,11 @@ and works like a DVR for the current recording:
 | S | Snapshot |
 | C | Start / end a clip (then the Save a clip window opens) |
 | M | Mute |
+| P | Show / hide the buttons to move the camera |
+| Alt+arrows, Alt and + / − | Turn / zoom the camera while they're held |
 | ↑ / ↓ | Volume |
+| [ / ] | Play recordings slower / faster (¼× to 16×) |
+| = | Normal speed (1×) |
 | F11 or F (or double-click) | Full screen |
 | Esc | Cancel a clip being marked, leave full screen, or close the viewer (not during auto play: its × ends it) |
 | Ctrl+Shift+V (or your shortcut) | Close the viewer, or bring it to the front if it's behind |
@@ -713,6 +808,9 @@ and works like a DVR for the current recording:
 
 - **No re-encoding.** Video is copied exactly as the camera sends it, so CPU use is very low. The exception
   is when the date/time or text overlay is added to recordings (see [Overlay](#overlay-date-time-weather-and-text-on-the-video)).
+- **Keeps the PC awake.** While recording, Windows doesn't put the PC to sleep by itself; the screen still
+  turns off as you've set it. Choosing Sleep, closing the lid or a nearly empty battery still put it to sleep,
+  and some laptops sleep anyway while on battery. Nothing is recorded then, and the log says how long it was.
 - **No gaps between files.** A new file starts on the next keyframe after the interval, so each file can be
   a second or two longer than the length you set.
 - **Recording is independent of the preview.** It uses its own connection to the camera and keeps running if
@@ -724,6 +822,10 @@ and works like a DVR for the current recording:
   and the web page aren't affected.
 - **Auto-reconnect.** If the camera drops off, both the preview and the recording retry, waiting 2 s, then
   4 s, and so on up to 30 s between attempts. Recording continues in a new file.
+- **When the clocks go back,** one hour happens twice, and a recording could get the name of one made an hour
+  earlier and overwrite it. So files made the second time round get `_repeat` in their names, such as
+  `camera_repeat_2026-11-01_01-15-00.mp4`. Recording misses a few seconds when that hour starts and when it
+  ends. (One continuous file isn't split.)
 - **Readable errors.** When the camera can't be reached, the panel says why, for example a wrong password
   (401), a wrong stream path (404), a camera that doesn't respond, or a server that doesn't accept TCP (461).
   The full FFmpeg output is on the **Log** tab.
@@ -738,12 +840,17 @@ copy per camera, set the `RTSPRECORDER_SETTINGS_DIR` environment variable to ano
 starting the app. The URL and password are encrypted for your
 Windows account.
 
+A copy is kept beside it, `settings.backup.json`. If the settings file is ever damaged, for example by a
+power cut, the app uses the copy, repairs the file and notes it in the log. (To start over with new settings,
+close the app and delete or rename `settings.json`.)
+
 ### Problems and logs
 
-The app keeps a daily log in `%AppData%\RtspRecorder\logs` (`RtspRecorder_<date>.log`; logs older than 30
-days are deleted by themselves). Each line is marked `[Info]`, `[Warning]` (something didn't work, such as a
-camera that can't be reached or a weather update that failed) or `[Error]` (an error inside the app, with its
-details). Crashes are written there too, and the first line each time names the app's version and Windows.
+The app keeps a daily log in `%AppData%\RtspRecorder\logs` (`RtspRecorder_<date>.log`), beside the logs of
+updates; those older than 30 days are deleted by themselves. Each line is marked `[Info]`, `[Warning]`
+(something didn't work, such as a camera that can't be reached or a weather update that failed) or `[Error]`
+(an error inside the app, with its details). Crashes are written there too, and the first line each time names
+the app's version and Windows.
 
 - **Save logs…** (on the **Log** tab and on the **Problems and logs** card in Settings) puts what a report
   needs into one text file, saved where you choose (the desktop the first time, then the folder you used
@@ -756,7 +863,7 @@ details). Crashes are written there too, and the first line each time names the 
   (`C:\Users\<name>` becomes `%USERPROFILE%`), email addresses, IP addresses (IPv4 and IPv6, such as the
   address of a browser that signed in to the web page), the camera's address and any
   login in it, the place chosen for the weather and its coordinates are masked as each line is written, and
-  again when the file is saved.
+  again when the file is saved. The names of cameras and of the positions saved in them aren't logged.
 
 ## Building from source
 
@@ -768,7 +875,10 @@ dotnet publish -c Release -o ..\publish
 This needs the .NET 10 SDK. The project uses WPF with the Fluent theme, LibVLCSharp for the preview, and
 FFmpeg's segment muxer for recording. The recording logic is in `Services\FfmpegRecorder.cs`.
 
-The log's masking of personal details has tests (xUnit), for what must be masked and what must stay:
+There are tests (xUnit) for the log's masking of personal details (what must be masked and what must stay),
+the date and time's format, noticing that nothing is being recorded, the names used when the clocks go back,
+the settings file's copy, the updates' logs, finding and moving cameras (against a pretend camera on this PC),
+and telling a camera that turns from things that move in front of it:
 
 ```powershell
 dotnet test RtspRecorder.Tests

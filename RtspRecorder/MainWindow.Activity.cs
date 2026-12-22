@@ -566,6 +566,86 @@ public partial class MainWindow
         if (a.Phone) _ = SendPhoneAlertAsync(title, text, tags, null, null);
     }
 
+    // ------------------------------------------------------------------ recording that isn't
+
+    private readonly KeepAwake _keepAwake = new("Ready RTSP Viewer/Recorder is recording.");
+    private readonly RecordingWatch _recordingWatch = new();
+    private bool _stoppedAlerted; // told about this time nothing is being recorded
+
+    /// <summary>The PC doesn't go to sleep by itself while recording.</summary>
+    private void KeepPcAwake(bool recording)
+    {
+        if (!_keepAwake.Set(recording) && recording)
+            AppendLog("Windows wouldn't keep the PC awake for the recording: it stops if the PC goes to sleep.", LogKind.Warning);
+    }
+
+    private void StartWatchingRecording()
+    {
+        _recordingWatch.Start(Environment.TickCount64, DateTime.Now);
+        _stoppedAlerted = false;
+    }
+
+    /// <summary>Every second: tells (in the log and by an alert) when nothing is being recorded, and when it is again.</summary>
+    private void WatchRecording()
+    {
+        if (_recorder == null || _stopping) return;
+        var since = _recordingWatch.Since;
+        var change = _recordingWatch.Check(Environment.TickCount64, DateTime.Now, _activeFile?.Path, _activeFile?.Size ?? 0);
+        if (_recordingWatch.Paused is { } pause)
+            AppendLog($"The app was paused for {Format.Duration(pause)}, most likely because the PC was asleep: nothing was recorded then.", LogKind.Warning);
+
+        if (change == RecordingWatch.Change.Stopped)
+        {
+            AppendLog("Nothing is being recorded. " + StoppedText(), LogKind.Warning);
+            RecorderErrorText.Text = StoppedText();
+            RecorderErrorText.Visibility = Visibility.Visible;
+        }
+        else if (change == RecordingWatch.Change.Back)
+        {
+            var text = $"Nothing was recorded from {ClockText(since)} to {ClockText(DateTime.Now)}.";
+            AppendLog("Recording again. " + text, LogKind.Info);
+            RecorderErrorText.Visibility = Visibility.Collapsed;
+            if (_stoppedAlerted)
+            {
+                var alerts = _settings.Alerts;
+                if (alerts.Windows) ShowWindowsAlert("Recording again", text, null);
+                if (alerts.Phone) _ = SendPhoneAlertAsync("Recording again", $"{FilePrefix}: {text}", "white_check_mark", null, null);
+            }
+            _stoppedAlerted = false;
+        }
+
+        // At most one of these in half an hour (a camera that comes and goes), but one that stays away is always told about.
+        var a = _settings.Alerts;
+        if (!_recordingWatch.Down || _stoppedAlerted || !a.Any || !_alerts.Due("recording", TimeSpan.FromMinutes(30))) return;
+        _stoppedAlerted = true;
+        if (a.Windows) ShowWindowsAlert("Nothing is being recorded", StoppedText(), null, warning: true);
+        if (a.Phone) _ = TellPhoneRecordingStoppedAsync();
+    }
+
+    /// <summary>What took the camera away is often the network, which the alert needs too: tried until it's sent or it's over.</summary>
+    private async Task TellPhoneRecordingStoppedAsync()
+    {
+        var outage = _recordingWatch.Since;
+        for (int minutes = 1; ; minutes = Math.Min(15, minutes * 2))
+        {
+            if (await SendPhoneAlertAsync("Nothing is being recorded", $"{FilePrefix}: {StoppedText()}", "warning", null, null)) return;
+            await Task.Delay(TimeSpan.FromMinutes(minutes));
+            if (_closing || _recorder == null || !_recordingWatch.Down || _recordingWatch.Since != outage || !_settings.Alerts.Phone) return;
+        }
+    }
+
+    private string StoppedText()
+    {
+        var text = $"Nothing has been recorded since {ClockText(_recordingWatch.Since)}. ";
+        if (_recorder?.LastCause is { } cause) text += cause + " ";
+        return text + (_recorder?.State == RecorderState.Idle
+            ? "Stop the recording in the app and start it again."
+            : "The app keeps trying.");
+    }
+
+    private static string ClockText(DateTime time) =>
+        (time.Date == DateTime.Today ? "" : time.ToString("ddd d MMM ")) + time.ToString("HH:mm:ss");
+
     private void ShowWindowsAlert(string title, string text, Action? onClick, bool warning = false)
     {
         if (_tray == null) return;
@@ -573,7 +653,8 @@ public partial class MainWindow
         _tray.ShowTip(title, text, onClick, warning);
     }
 
-    private async Task SendPhoneAlertAsync(string title, string message, string tags, string? path, DetectedEvent? e)
+    /// <summary>True when it was sent (if not, the log says why).</summary>
+    private async Task<bool> SendPhoneAlertAsync(string title, string message, string tags, string? path, DetectedEvent? e)
     {
         var a = _settings.Alerts;
         byte[]? picture = null;
@@ -590,6 +671,7 @@ public partial class MainWindow
         }
         var error = await _alerts.SendPhoneAsync(a, title, message, tags, picture);
         if (error != null) AppendLog("Couldn't send the phone alert: " + error);
+        return error == null;
     }
 
     /// <summary>Opens the viewer at a moment (a Windows notification was clicked).</summary>
@@ -631,7 +713,7 @@ public partial class MainWindow
     {
         _settings.Detection.IgnoreAreas = areas;
         _settings.Save();
-        _detections.Options = _settings.Detection.ToOptions();
+        _detections.Options = DetectionOptionsNow();
         AppendLog(areas.Count == 0
             ? "Detection: no areas to ignore."
             : $"Detection: ignoring {areas.Count} area(s) of the picture.");

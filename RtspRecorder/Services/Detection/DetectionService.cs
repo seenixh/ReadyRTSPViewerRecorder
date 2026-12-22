@@ -275,7 +275,7 @@ public sealed class DetectionService : IDisposable, IDetectionView
             double fps = halves ? 3 : 2;
             var options = Options with { FramesPerSecond = fps };
             var tracker = new MovementTracker(options, (double)video.Width / video.Height);
-            var meter = new MotionMeter(fps);
+            var meter = new MotionMeter(fps, options.CameraMoves);
             var (frameWidth, frameHeight) = ObjectDetector.FrameSize(video.Width, video.Height, halves);
             float minScore = new[] { options.PersonScore, options.VehicleScore, options.AnimalScore }.Min();
             // The part of the picture looked at again in full detail, with its own record of what changes there.
@@ -311,7 +311,7 @@ public sealed class DetectionService : IDisposable, IDetectionView
                     }
                     // Nothing that stands in an area to ignore (a busy street) is followed or marked.
                     if (options.Ignore.Count > 0) found = found.Where(d => !options.IsIgnored(d.Box)).ToList();
-                    lock (work) tracker.Add(frame.Seconds, found);
+                    lock (work) tracker.Add(frame.Seconds, found, meter.CameraMoving);
                     if (started.Count > 0)
                     {
                         var news = started.Select(e => e with { }).ToList();

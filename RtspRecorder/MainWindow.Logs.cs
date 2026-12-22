@@ -92,8 +92,8 @@ public partial class MainWindow
                       $"{(s.AlignToClock ? " (on the clock)" : "")}; transport {s.Transport}; sound {OnOff(s.RecordAudio)}; " +
                       $"starts with the app: {(s.AutoStartOnLaunch ? "yes" : "no")}");
             if (_recorder?.VideoEncoder is { } encoder) lines.Add($"The recording is encoded with {FfmpegRecorder.DescribeEncoder(encoder)}.");
-            lines.Add($"Overlay: date and time {OnOff(timestamp.Enabled)} ({timestamp.ClockLines(DateTime.Now).FirstOrDefault()}" +
-                      $"{(timestamp.TwoLines ? ", date above the time" : "")}); text {OnOff(overlay.Text.Enabled)}; " +
+            lines.Add($"Overlay: date and time {OnOff(timestamp.Enabled)} ({string.Join(" / ", timestamp.ClockLines(DateTime.Now))}" +
+                      $"; format \"{timestamp.Parts}\"); text {OnOff(overlay.Text.Enabled)}; " +
                       $"in recordings {OnOff(overlay.BurnIntoRecordings)}; on the live picture {OnOff(overlay.ShowOnLive)}; " +
                       $"encoder {overlay.Encoder}");
             lines.Add(weather.Enabled

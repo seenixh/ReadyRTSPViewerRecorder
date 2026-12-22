@@ -49,6 +49,8 @@
     clipBusy: false,
     hiddenTimer: 0,
     stoppedHidden: false,
+    padOpen: localStorage.getItem('rrvr.pad') === '1', // the buttons that move the camera
+    hold: null,               // the one held now: { id, move, timer, busy, button, keys }
     muted: localStorage.getItem('rrvr.muted') !== '0',
     volume: Number(localStorage.getItem('rrvr.volume') ?? 80),
     current: null,
@@ -243,6 +245,7 @@
     rb.disabled = r.stopping || S.recordBusy === true;
 
     renderStatus();
+    showPad();
     applySettingsToForms(s);
     $('stopChecksButton').hidden = !s.detection.scanning;
 
@@ -1300,6 +1303,113 @@
     }, 'image/png');
   }
 
+  // ------------------------------------------------------------------ moving the camera
+
+  const cameraMoves = () => (S.status && S.status.camera.move) || null;
+  const canMoveNow = () => !!cameraMoves() && S.mode === 'live' && S.pausedLiveAt == null;
+
+  /** Shows what this camera can do (nothing, for most): the button by Clip, and its pad over the live picture. */
+  function showPad() {
+    const can = cameraMoves();
+    $('moveButton').hidden = !can;
+    $('moveButton').classList.toggle('on', S.padOpen);
+    $('moveButton').setAttribute('aria-pressed', String(S.padOpen));
+    const show = S.padOpen && canMoveNow();
+    if (!show && S.hold) stopMoving();
+    if (show) {
+      $('padArrows').hidden = !can.panTilt;
+      $('padZoom').hidden = !can.zoom;
+      $('padHome').hidden = !can.home;
+      const list = $('padPositions');
+      const names = JSON.stringify(can.presets);
+      if (list.dataset.names !== names) { // (left alone otherwise: it may be open)
+        list.dataset.names = names;
+        const first = new Option('Go to…', '');
+        list.replaceChildren(first, ...can.presets.map((p) => new Option(p.name, p.token)));
+        list.hidden = can.presets.length === 0;
+      }
+    }
+    const pad = $('movePad');
+    if (pad.hidden === show) {
+      pad.hidden = !show;
+      stage.classList.toggle('with-pad', show);
+    }
+    if (show) stage.style.setProperty('--pad-room', `${pad.offsetHeight + 18}px`);
+  }
+
+  function togglePad() {
+    S.padOpen = !S.padOpen;
+    localStorage.setItem('rrvr.pad', S.padOpen ? '1' : '0');
+    if (S.padOpen && !canMoveNow()) toast('The buttons to move the camera show up while you watch live.');
+    showPad();
+  }
+
+  /** Moves while it's held: the PC is told again and again, and stops the camera when it isn't any more. */
+  function startMoving(direction, button, keys = false) {
+    if (!canMoveNow()) return;
+    const [pan, tilt, zoom] = direction.map((d) => d * Number($('padSpeed').value) / 100);
+    if (S.hold) {
+      S.hold.button?.classList.remove('held');
+      Object.assign(S.hold, { move: { pan, tilt, zoom }, button, keys });
+    } else {
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+      S.hold = { id, move: { pan, tilt, zoom }, button, keys, busy: 0, timer: setInterval(sayMoving, 500) };
+    }
+    button?.classList.add('held');
+    sayMoving(true);
+  }
+
+  async function sayMoving(now = false) {
+    const h = S.hold;
+    if (!h || (h.busy > 0 && now !== true)) return; // (on a slow network the last word may still be on its way)
+    h.busy++;
+    try {
+      await api('/api/camera/move', { ...h.move, hold: h.id });
+    } catch (e) {
+      if (S.hold === h) stopMoving();
+      toast(e.message, true);
+    } finally {
+      h.busy--;
+    }
+  }
+
+  function stopMoving() {
+    const h = S.hold;
+    if (!h) return;
+    S.hold = null;
+    clearInterval(h.timer);
+    h.button?.classList.remove('held');
+    // (keepalive: it still goes out when the page is being left)
+    fetch('/api/camera/stop', {
+      method: 'POST', credentials: 'same-origin', keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'rrvr' }, body: JSON.stringify({ hold: h.id }),
+    }).catch(() => {}); // the PC stops the camera by itself when it hears no more
+  }
+
+  async function goToPosition(preset, name) {
+    try {
+      await api('/api/camera/goto', { preset });
+      toast(`The camera goes to ${name}.`);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  const heldKeys = new Set();
+  const MOVE_KEYS = { ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, 1, 0], ArrowDown: [0, -1, 0],
+    Equal: [0, 0, 1], NumpadAdd: [0, 0, 1], Minus: [0, 0, -1], NumpadSubtract: [0, 0, -1] };
+
+  function moveWithKeys() {
+    const d = [...heldKeys].reduce((sum, k) => sum.map((v, i) => Math.max(-1, Math.min(1, v + MOVE_KEYS[k][i]))), [0, 0, 0]);
+    if (d.some((v) => v !== 0)) startMoving(d, null, true);
+    else if (S.hold && S.hold.keys) stopMoving();
+  }
+
+  function releaseKeys() {
+    heldKeys.clear();
+    if (S.hold && S.hold.keys) stopMoving();
+  }
+
   function toggleFullscreen() {
     const doc = document;
     if (doc.fullscreenElement || doc.webkitFullscreenElement) {
@@ -1350,6 +1460,7 @@
     $('liveButton').classList.toggle('on', live && !paused);
     $('speed').disabled = live;
     $('frameBack').disabled = $('frameForward').disabled = S.jpeg;
+    showPad();
     setPlayingUi();
   }
 
@@ -1479,13 +1590,60 @@
 
   // Click the picture to pause or play; double-click for full screen.
   stage.addEventListener('click', (e) => {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button, .move-pad')) return;
     togglePlay();
   });
   stage.addEventListener('dblclick', (e) => {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button, .move-pad')) return;
     toggleFullscreen();
   });
+
+  // Moving the camera: held with the mouse, a finger or the keyboard (Space or Enter on a button; Alt with the arrows)
+  $('moveButton').addEventListener('click', togglePad);
+  $('padHome').addEventListener('click', () => goToPosition(null, 'its home position'));
+  $('padPositions').addEventListener('change', (e) => {
+    const chosen = e.target.selectedOptions[0];
+    if (chosen && chosen.value) goToPosition(chosen.value, chosen.text);
+    e.target.value = ''; // (so the same one can be chosen again)
+  });
+  $('padSpeed').value = Number(localStorage.getItem('rrvr.padSpeed')) || 50;
+  $('padSpeed').addEventListener('change', () => localStorage.setItem('rrvr.padSpeed', $('padSpeed').value));
+  for (const b of document.querySelectorAll('[data-move]')) {
+    const direction = b.dataset.move.split(',').map(Number);
+    const letGo = () => { if (S.hold && S.hold.button === b) stopMoving(); };
+    b.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      startMoving(direction, b);
+    });
+    for (const done of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(done, letGo);
+    b.addEventListener('contextmenu', (e) => e.preventDefault()); // (a long press on a phone)
+    b.addEventListener('keydown', (e) => {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) startMoving(direction, b);
+    });
+    b.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); letGo(); } });
+    b.addEventListener('blur', letGo);
+    // A click without holding (a screen reader's) moves it a little
+    b.addEventListener('click', (e) => { if (e.detail === 0 && !S.hold) { startMoving(direction, b); letGo(); } });
+  }
+  document.addEventListener('keydown', (e) => {
+    if ($('app').hidden || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !MOVE_KEYS[e.code] || !S.padOpen || !canMoveNow()) return;
+    e.preventDefault(); // (Alt+Left goes back a page otherwise)
+    if (heldKeys.has(e.code)) return;
+    heldKeys.add(e.code);
+    moveWithKeys();
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Alt') { if (heldKeys.size > 0) e.preventDefault(); releaseKeys(); } else if (heldKeys.delete(e.code)) moveWithKeys();
+  });
+  window.addEventListener('blur', () => { releaseKeys(); stopMoving(); });
+  window.addEventListener('pagehide', stopMoving);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { releaseKeys(); stopMoving(); } });
+  window.addEventListener('resize', showPad);
 
   document.addEventListener('keydown', (e) => {
     if ($('app').hidden || e.altKey) return;
@@ -1530,6 +1688,10 @@
         break;
       case 'ArrowUp': changeVolume(5); break;
       case 'ArrowDown': changeVolume(-5); break;
+      case 'p': case 'P':
+        if (ctrl || !cameraMoves()) { handled = false; break; }
+        togglePad();
+        break;
       case 'f': case 'F':
         if (ctrl) { handled = false; break; }
         toggleFullscreen();

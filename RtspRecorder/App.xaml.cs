@@ -24,6 +24,9 @@ public partial class App : Application
             ? testName
             : "RtspRecorder_AppRunning";
 
+    /// <summary>Held by the app's Setup and uninstaller while one is open (see OnlySetup in installer\RtspRecorder.iss).</summary>
+    public static string SetupMutexName { get; } = RunningMutexName.Replace("AppRunning", "SetupRunning");
+
     /// <summary>The viewer app (viewer-only installation), or null for the full app.</summary>
     internal static ViewerApp? Viewer { get; private set; }
 

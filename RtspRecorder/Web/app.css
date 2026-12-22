@@ -13,9 +13,15 @@
   --person: #2bb673;
   --vehicle: #3a96dd;
   --animal: #c239b3;
+  --hover: rgba(255, 255, 255, .08); /* flat buttons and list rows: no shade or outline until the mouse is on one */
+  --press: rgba(255, 255, 255, .14);
+  --current: rgba(255, 255, 255, .06); /* the find or recording that's playing */
   --radius: 10px;
   color-scheme: dark;
 }
+
+/* (a touch screen would leave the shade on the last thing tapped) */
+@media (hover: none) { :root { --hover: transparent; } }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -127,7 +133,8 @@ input[type=range] { accent-color: var(--gold); }
 @media (min-width: 1000px) {
   .layout { grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
   .side { position: sticky; top: 66px; max-height: calc(100vh - 78px); display: flex; flex-direction: column; }
-  .side .panel { overflow: auto; }
+  .side .tabs { flex: none; } /* a long list scrolls in its panel; the tabs keep their height */
+  .side .panel { overflow: auto; flex: 1 1 auto; min-height: 0; }
 }
 
 /* ------------------------------------------------------------------ picture */
@@ -173,6 +180,30 @@ input[type=range] { accent-color: var(--gold); }
 }
 .big-play svg { width: 34px; height: 34px; margin-left: 4px; }
 
+/* Moving the camera: buttons to hold, over the live picture */
+.move-pad {
+  position: absolute; right: 12px; bottom: 12px; max-width: calc(100% - 24px);
+  background: rgba(24, 24, 24, .78); border: 1px solid rgba(255, 255, 255, .25); border-radius: 12px; padding: 8px;
+  color: #fff; cursor: default; touch-action: none;
+}
+.pad-top { display: flex; gap: 6px; align-items: center; justify-content: center; }
+.pad-arrows { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); }
+.pad-cell { display: block; }
+.pad-zoom { display: grid; gap: 8px; }
+.pad-button {
+  width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 8px;
+  background: transparent; border-color: transparent; color: #fff;
+  touch-action: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+.pad-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+@media (hover: hover) { .pad-button:hover:not(:disabled) { background: rgba(255, 255, 255, .22); } }
+.pad-button.held, .pad-button.held:hover:not(:disabled), #padHome:active:not(:disabled) { background: rgba(255, 255, 255, .45); }
+.pad-speed { display: flex; align-items: center; gap: 8px; margin: 6px 4px 0; font-size: 12px; }
+.pad-speed input { flex: 1; min-width: 60px; width: 60px; touch-action: pan-x; }
+#padPositions { width: 100%; margin-top: 6px; min-height: 32px; padding: 4px 8px; font-size: 12px; background: rgba(0, 0, 0, .35); }
+#padPositions option { background: var(--surface-2); }
+#moveButton.on, .controls #moveButton.on:hover:not(:disabled) { background: rgba(255, 200, 61, .22); color: var(--gold); }
+
 .timeline-wrap { position: relative; margin-top: 10px; }
 .timeline {
   display: block; width: 100%; height: 64px;
@@ -188,10 +219,14 @@ input[type=range] { accent-color: var(--gold); }
 
 .controls { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .controls .group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.controls select { min-height: 38px; }
+.controls button, .controls select { background: transparent; border-color: transparent; }
+.controls button:hover:not(:disabled), .controls select:hover { background: var(--hover); }
+.controls button:active:not(:disabled) { background: var(--press); }
+.controls select { min-height: 38px; cursor: pointer; }
+.controls option { background: var(--surface-2); }
 #volume { width: 90px; }
 .pill { border-radius: 999px; font-weight: 700; font-size: 12px; letter-spacing: .05em; min-height: 38px; }
-.pill.on { background: var(--red); border-color: var(--red); color: #fff; }
+.controls .pill.on, .controls .pill.on:hover:not(:disabled) { background: var(--red); border-color: var(--red); color: #fff; }
 
 .period { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 
@@ -206,8 +241,8 @@ input[type=range] { accent-color: var(--gold); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px; color: var(--muted); margin-bottom: 8px; }
 /* The kinds are also the filter: tap one to hide it from the timeline and the list */
 .legend .kind { background: none; border-color: transparent; color: inherit; padding: 4px 7px; white-space: nowrap; }
-.legend .kind:hover:not(:disabled) { background: var(--surface-3); }
-.legend .kind[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
+.legend .kind:hover:not(:disabled) { background: var(--hover); }
+.legend .kind[aria-pressed="false"] { opacity: .5; }
 .legend .kind[aria-pressed="false"] .sw { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .sw.person { background: var(--person); }
@@ -218,11 +253,12 @@ input[type=range] { accent-color: var(--gold); }
 .empty { color: var(--muted); padding: 18px 4px; text-align: center; }
 .item {
   display: flex; align-items: center; gap: 10px;
-  background: var(--surface-2); border: 1px solid transparent; border-radius: 8px;
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
   padding: 8px 10px; text-align: left; width: 100%;
 }
-button.item:hover { background: var(--surface-3); }
-.item.current { border-color: var(--gold); }
+.item:hover, button.item:hover:not(:disabled) { background: var(--hover); }
+button.item:active:not(:disabled) { background: var(--press); }
+.item.current, button.item.current:hover:not(:disabled) { background: var(--current); border-color: var(--gold); }
 .item .grow { flex: 1; min-width: 0; }
 .item .line1 { font-weight: 600; }
 .item .line2 { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -235,8 +271,9 @@ button.item:hover { background: var(--surface-3); }
 .act-row .item { flex: 1; min-width: 0; padding: 6px 10px 6px 6px; }
 .act-what { display: flex; align-items: center; gap: 7px; }
 .act-what .ic { width: 10px; height: 10px; }
-.act-clip { height: auto; width: 40px; flex: none; color: var(--muted); }
-.act-clip:hover { color: var(--text); }
+.act-clip { height: auto; width: 40px; flex: none; color: var(--muted); background: transparent; border-color: transparent; }
+.act-clip:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.act-clip:active:not(:disabled) { background: var(--press); }
 .thumb { width: 112px; height: 63px; border-radius: 5px; overflow: hidden; flex: none; background: var(--surface-3); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb.none img { display: none; }
@@ -245,10 +282,12 @@ button.item:hover { background: var(--surface-3); }
 .day-head:first-child { margin-top: 0; }
 .rec-item { flex-direction: column; align-items: stretch; gap: 6px; }
 .rec-item .top { display: flex; align-items: center; gap: 8px; }
-.rec-item .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.rec-item .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: -11px; } /* (their words line up with the times above) */
 .rec-item .actions button, .rec-item .actions a { padding: 4px 10px; font-size: 12px; }
-a.button { display: inline-block; background: var(--surface-3); border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; }
-a.button:hover { background: #363c44; }
+a.button { display: inline-block; border: 1px solid transparent; border-radius: 8px; color: var(--text); text-decoration: none; }
+.rec-item button, .row-actions button { background: transparent; border-color: transparent; }
+.rec-item button:hover:not(:disabled), .row-actions button:hover:not(:disabled), a.button:hover { background: var(--hover); }
+.rec-item button:active:not(:disabled), .row-actions button:active:not(:disabled), a.button:active { background: var(--press); }
 .tag { font-size: 11px; border-radius: 4px; padding: 1px 6px; background: var(--surface-3); color: var(--muted); white-space: nowrap; }
 .tag.rec { background: var(--red); color: #fff; }
 .tag.working { background: rgba(232, 179, 58, .2); color: var(--gold); }
@@ -287,4 +326,7 @@ a.button:hover { background: #363c44; }
   .controls { justify-content: center; }
   .controls .group { justify-content: center; }
   .icon-button { width: 40px; height: 40px; }
+  /* A phone held upright: the picture is small, so the buttons go under it instead of over it */
+  .stage.with-pad:not(:fullscreen) { overflow: visible; margin-bottom: var(--pad-room, 0); }
+  .stage.with-pad:not(:fullscreen) .move-pad { top: calc(100% + 8px); bottom: auto; right: 10px; left: 10px; max-width: none; }
 }

@@ -3,6 +3,7 @@ using System.Windows.Input;
 using LibVLCSharp.Shared;
 using RtspRecorder.Services;
 using RtspRecorder.Services.Detection;
+using RtspRecorder.Services.Onvif;
 
 namespace RtspRecorder;
 
@@ -25,6 +26,11 @@ public partial class MainWindow : IViewerHost
     void IViewerHost.ToggleConnection() => ToggleConnection();
     bool IViewerHost.HasSettings => true;
     void IViewerHost.OpenSettings() => OpenSettingsWindow();
+
+    PtzInfo? IViewerHost.CameraMoves => CameraMoves;
+    Task<string?> IViewerHost.MoveCameraAsync(CameraMove move, string hold) => Steering.MoveAsync(move, hold);
+    Task<string?> IViewerHost.StopCameraAsync(string hold) => Steering.StopAsync(hold);
+    Task<string?> IViewerHost.CameraGoToAsync(string? preset) => Steering.GoToAsync(preset);
 
     bool IViewerHost.IsRecording => IsRecording;
     bool IViewerHost.IsStoppingRecording => IsStoppingRecording;
@@ -107,7 +113,8 @@ public partial class MainWindow : IViewerHost
     /// <summary>The recordings a clip can be made from, with the clock times each covers.</summary>
     private List<ClipMaker.Source> ClipSources()
     {
-        var session = _sessionFiles.ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        var session = new Dictionary<string, RecordingFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in _sessionFiles) session[file.Path] = file;
         var list = new List<ClipMaker.Source>();
         foreach (var (path, start, lastWrite, _) in ((IViewerHost)this).ListRecordings())
         {

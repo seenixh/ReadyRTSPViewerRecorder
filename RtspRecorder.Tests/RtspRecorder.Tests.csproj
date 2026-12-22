@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests for the log's masking of personal details: dotnet test RtspRecorder.Tests -->
+  <!-- Tests for the app's pure logic (no window, camera or FFmpeg needed): dotnet test RtspRecorder.Tests -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -9,8 +9,19 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The app's own masking code, compiled in here (it needs nothing else from the app) -->
+    <!-- The app's own code, compiled in here (these files need nothing else from the app) -->
     <Compile Include="..\RtspRecorder\Services\LogPrivacy.cs" Link="LogPrivacy.cs" />
+    <Compile Include="..\RtspRecorder\Services\UpdateLogs.cs" Link="UpdateLogs.cs" />
+    <!-- The date and time's format -->
+    <Compile Include="..\RtspRecorder\Services\ClockFormat.cs" Link="ClockFormat.cs" />
+    <!-- Keeping recordings and settings safe -->
+    <Compile Include="..\RtspRecorder\Services\ClockChange.cs" Link="ClockChange.cs" />
+    <Compile Include="..\RtspRecorder\Services\RecordingWatch.cs" Link="RecordingWatch.cs" />
+    <Compile Include="..\RtspRecorder\Services\SafeFile.cs" Link="SafeFile.cs" />
+    <!-- Finding and moving cameras (ONVIF) -->
+    <Compile Include="..\RtspRecorder\Services\Onvif\*.cs" LinkBase="Onvif" />
+    <Compile Include="..\RtspRecorder\Services\RtspUrl.cs" Link="RtspUrl.cs" />
+    <Compile Include="..\RtspRecorder\Services\Detection\CameraMotion.cs" Link="CameraMotion.cs" />
   </ItemGroup>
 
   <ItemGroup>

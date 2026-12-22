@@ -164,17 +164,26 @@ internal sealed class UpdateManager
         else if (outcome == UpdateRecord.Outcome.NotInstalled && wanted != null)
         {
             var text = $"Version {Releases.Text(wanted)} couldn't be installed. It's tried again tomorrow; the log has more " +
-                       $"(update-{Releases.Text(wanted)}.txt).";
+                       $"({UpdateLogs.NameFor(Releases.Text(wanted))}).";
             Problem = text;
             if (toldBefore) _host.Log(text);
             else _host.Notify("Update not installed", text);
         }
 
-        if (Mode != Updater.Mode.Off) _ = Task.Run(Updater.CleanUp);
+        _ = Task.Run(TidyUpAsync);
         _nextCheckUtc = DateTime.UtcNow + FirstCheckDelay;
         if (Mode != Updater.Mode.Off) _timer.Start();
         Raise();
         return outcome;
+    }
+
+    // Setup's own logs go in the logs folder masked (it may still be writing its last lines: it has just started this
+    // copy), and what's left of installed versions goes.
+    private async Task TidyUpAsync()
+    {
+        for (int i = 0; i < 30 && !UpdateLogs.TidyUp(Updater.DownloadFolder, AppLog.Folder); i++)
+            await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        if (Mode != Updater.Mode.Off) Updater.CleanUp();
     }
 
     public void Stop()
@@ -417,6 +426,13 @@ internal sealed class UpdateManager
     private async Task InstallAsync(string mode)
     {
         if (Available is not { } u || ReadyFile is not { } file || Installing) return;
+        if (mode == "click" && Updater.OtherSetupRunning())
+        {
+            Problem = "Another Setup of the app is open. Finish or close it, then try again.";
+            _host.Log("The update wasn't started: another Setup of the app is open.");
+            Raise();
+            return;
+        }
         Installing = true;
         Raise();
         try
@@ -474,6 +490,11 @@ internal sealed class UpdateManager
     {
         _timer.Stop();
         if (Installing || !MayGoInByItself(out var u) || ReadyFile is not { } file || Updater.OtherCopiesRunning()) return;
+        if (Updater.OtherSetupRunning())
+        {
+            _host.Log($"Version {u.VersionText} isn't installed now, as another Setup of the app is open.");
+            return;
+        }
         try
         {
             Updater.Verify(file, u.Installer?.Size ?? 0, _readySha256 ?? "");
@@ -495,8 +516,10 @@ internal sealed class UpdateManager
     {
         try
         {
-            Directory.CreateDirectory(AppLog.Folder);
-            var log = Path.Combine(AppLog.Folder, $"update-{u.VersionText}.txt");
+            // Setup's log has the user's folder in it: it's written among the temporary files, and goes in the logs folder
+            // masked when the app starts next (TidyUpAsync)
+            Directory.CreateDirectory(Updater.DownloadFolder);
+            var log = Path.Combine(Updater.DownloadFolder, UpdateLogs.NameFor(u.VersionText));
             var args = new StringBuilder(mode == "click" ? "/SILENT" : "/VERYSILENT");
             args.Append(" /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /SP- /MERGETASKS=\"!ffmpeg\"");
             args.Append($" /LOG=\"{log}\" /UPDATE={mode} /UPDATEPID={Environment.ProcessId} /UPDATEAPP=\"{Environment.ProcessPath}\"");

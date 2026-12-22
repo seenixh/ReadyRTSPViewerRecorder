@@ -81,6 +81,11 @@ public sealed record DetectionOptions
     public IReadOnlyList<NormBox> Ignore { get; init; } = [];
 
     /// <summary>
+    /// The camera can be turned or zoomed: nothing new is marked while it does, as everything in the picture moves then.
+    /// </summary>
+    public bool CameraMoves { get; init; }
+
+    /// <summary>
     /// It stands in an area to ignore: the middle of its bottom edge (where it touches the ground) is inside one. A
     /// car on the street is ignored; a person on the lawn in front of it isn't, even if their head is over the street.
     /// </summary>

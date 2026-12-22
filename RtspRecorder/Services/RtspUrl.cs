@@ -47,6 +47,24 @@ public static partial class RtspUrl
         return url[..authorityStart] + userInfo + "@" + url[hostStart..];
     }
 
+    /// <summary>The camera an address names ("192.168.1.20"), and the username and password in it ("" for none).</summary>
+    public static (string Host, string User, string Password)? Parts(string? url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        int start = url.IndexOf("://", StringComparison.Ordinal) + 3;
+        if (start < 3) return null;
+        int end = url.IndexOfAny(['/', '?', '#'], start);
+        var authority = end < 0 ? url[start..] : url[start..end];
+        int at = authority.LastIndexOf('@');
+        var login = at < 0 ? "" : authority[..at];
+        var host = authority[(at + 1)..];
+        int colon = host.LastIndexOf(':');
+        if (colon > host.LastIndexOf(']')) host = host[..colon];
+        if (host.Length == 0) return null;
+        int split = login.IndexOf(':');
+        return (host, Uri.UnescapeDataString(split < 0 ? login : login[..split]), split < 0 ? "" : Uri.UnescapeDataString(login[(split + 1)..]));
+    }
+
     /// <summary>Hides the password part of any URL found in <paramref name="text"/>.</summary>
     public static string Mask(string text) => CredentialRegex().Replace(text, "${prefix}***@");
 

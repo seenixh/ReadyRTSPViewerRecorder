@@ -41,6 +41,10 @@ public sealed class AppSettings
     public string Username { get; set; } = "";
     public string? ProtectedPassword { get; set; }
     public RtspTransport Transport { get; set; } = RtspTransport.Auto;
+    /// <summary>Where the camera's ONVIF service is (for moving it), once it was found.</summary>
+    public string? ProtectedOnvifService { get; set; }
+    /// <summary>The camera at that service can be turned or zoomed (detection then watches for that).</summary>
+    public bool OnvifCanMove { get; set; }
 
     /// <summary>Only read, to migrate settings saved by version 1.0 (TCP/UDP toggle, before Auto existed).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -100,7 +104,12 @@ public sealed class AppSettings
     /// <summary>How far the back / forward buttons (and ← / →) jump, in seconds.</summary>
     public double ViewerBackSeconds { get; set; } = 10;
     public double ViewerForwardSeconds { get; set; } = 10;
+    /// <summary>How fast the viewer plays recordings: ¼× to 16× (the live picture always plays at 1×).</summary>
+    public double ViewerSpeed { get; set; } = 1;
     public bool ViewerFilesOpen { get; set; }
+    /// <summary>The buttons that move the camera are shown over the live picture, and how fast they move it (0.1 to 1).</summary>
+    public bool ViewerMoveOpen { get; set; }
+    public double ViewerMoveSpeed { get; set; } = 0.5;
     /// <summary>A click on the viewer's picture pauses and plays (a double-click still switches full screen).</summary>
     public bool ViewerClickToPause { get; set; } = true;
     /// <summary>Hovering over a mark on the viewer's timeline shows a picture of what was found (set in the viewer).</summary>
@@ -178,45 +187,57 @@ public sealed class AppSettings
         set => ProtectedPassword = string.IsNullOrEmpty(value) ? null : Protect(value);
     }
 
+    [JsonIgnore]
+    public string OnvifService
+    {
+        get => Unprotect(ProtectedOnvifService) ?? "";
+        set => ProtectedOnvifService = Protect(value);
+    }
+
+    /// <summary>What was wrong with the settings file when it was read, for the log (which starts a moment later).</summary>
+    public static (string Text, LogKind Kind)? LoadTrouble { get; private set; }
+
     public static AppSettings Load()
     {
-        try
+        var (settings, problem) = SafeFile.Read(SettingsFile, Parse);
+        if (problem != null)
         {
-            if (File.Exists(SettingsFile))
-            {
-                var json = File.ReadAllText(SettingsFile);
-                var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            LoadTrouble = settings != null
+                ? ($"The settings file was damaged ({problem}), so the settings come from the copy kept beside it.", LogKind.Warning)
+                : ($"The settings file couldn't be read ({problem}), and there's no good copy of it, so the settings are back to how they were when the app was new. The damaged file is kept as settings.damaged.json.", LogKind.Error);
+        }
+        return settings ?? new AppSettings();
+    }
 
-                // 1.0 always saved UseTcp=true by default, so only an explicit UDP choice is carried over;
-                // everything else moves to Auto, which handles servers that reject TCP.
-                if (settings.UseTcp == false && !json.Contains("\"Transport\"", StringComparison.Ordinal))
-                    settings.Transport = RtspTransport.Udp;
-                settings.UseTcp = null;
-                settings.Overlay ??= new OverlaySettings();
-                settings.Detection ??= new DetectionSettings();
-                settings.Detection.IgnoreAreas ??= [];
-                settings.Alerts ??= new AlertSettings();
-                settings.Alerts.QuietMinutes = Math.Clamp(settings.Alerts.QuietMinutes, 0, 1440);
-                settings.KeepFreeGb = Math.Clamp(settings.KeepFreeGb, 1, 100_000);
-                settings.KeepActivityPadding = Math.Clamp(settings.KeepActivityPadding, 3, 300);
-                settings.Web ??= new WebAccessSettings();
-                settings.Remote ??= new RemoteViewerSettings();
-                settings.Detection.Sensitivity = Math.Clamp(settings.Detection.Sensitivity, 0, 2);
-                settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
-                settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);
-                settings.ViewerVolume = Math.Clamp(settings.ViewerVolume, 0, 125);
-                settings.ClipExtraBeforeSeconds = Math.Clamp(settings.ClipExtraBeforeSeconds, 0, 180);
-                settings.ClipExtraAfterSeconds = Math.Clamp(settings.ClipExtraAfterSeconds, 0, 180);
-                settings.SidePanelWidth = double.IsFinite(settings.SidePanelWidth)
-                    ? Math.Clamp(settings.SidePanelWidth, 340, 4000) : DefaultSidePanelWidth;
-                return settings;
-            }
-        }
-        catch
-        {
-            // Corrupt or unreadable settings: fall back to defaults.
-        }
-        return new AppSettings();
+    private static AppSettings? Parse(string json)
+    {
+        if (JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) is not { } settings) return null;
+
+        // 1.0 always saved UseTcp=true by default, so only an explicit UDP choice is carried over;
+        // everything else moves to Auto, which handles servers that reject TCP.
+        if (settings.UseTcp == false && !json.Contains("\"Transport\"", StringComparison.Ordinal))
+            settings.Transport = RtspTransport.Udp;
+        settings.UseTcp = null;
+        settings.Overlay ??= new OverlaySettings();
+        settings.Detection ??= new DetectionSettings();
+        settings.Detection.IgnoreAreas ??= [];
+        settings.Alerts ??= new AlertSettings();
+        settings.Alerts.QuietMinutes = Math.Clamp(settings.Alerts.QuietMinutes, 0, 1440);
+        settings.KeepFreeGb = Math.Clamp(settings.KeepFreeGb, 1, 100_000);
+        settings.KeepActivityPadding = Math.Clamp(settings.KeepActivityPadding, 3, 300);
+        settings.Web ??= new WebAccessSettings();
+        settings.Remote ??= new RemoteViewerSettings();
+        settings.Detection.Sensitivity = Math.Clamp(settings.Detection.Sensitivity, 0, 2);
+        settings.ViewerBackSeconds = ClampStep(settings.ViewerBackSeconds);
+        settings.ViewerForwardSeconds = ClampStep(settings.ViewerForwardSeconds);
+        settings.ViewerVolume = Math.Clamp(settings.ViewerVolume, 0, 125);
+        settings.ViewerSpeed = double.IsFinite(settings.ViewerSpeed) ? Math.Clamp(settings.ViewerSpeed, 0.25, 16) : 1;
+        settings.ViewerMoveSpeed = double.IsFinite(settings.ViewerMoveSpeed) ? Math.Clamp(settings.ViewerMoveSpeed, 0.1, 1) : 0.5;
+        settings.ClipExtraBeforeSeconds = Math.Clamp(settings.ClipExtraBeforeSeconds, 0, 180);
+        settings.ClipExtraAfterSeconds = Math.Clamp(settings.ClipExtraAfterSeconds, 0, 180);
+        settings.SidePanelWidth = double.IsFinite(settings.SidePanelWidth)
+            ? Math.Clamp(settings.SidePanelWidth, 340, 4000) : DefaultSidePanelWidth;
+        return settings;
     }
 
     public void Save()
@@ -224,9 +245,7 @@ public sealed class AppSettings
         try
         {
             Directory.CreateDirectory(SettingsFolder);
-            var tmp = SettingsFile + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions));
-            File.Move(tmp, SettingsFile, overwrite: true);
+            SafeFile.Write(SettingsFile, JsonSerializer.Serialize(this, JsonOptions));
         }
         catch
         {

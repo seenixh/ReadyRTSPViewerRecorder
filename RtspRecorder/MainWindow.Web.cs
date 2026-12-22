@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using RtspRecorder.Services;
 using RtspRecorder.Services.Detection;
+using RtspRecorder.Services.Onvif;
 using RtspRecorder.Services.Web;
 
 namespace RtspRecorder;
@@ -333,7 +334,7 @@ public partial class MainWindow
             App: "Ready RTSP Viewer/Recorder",
             Version: AppVersion,
             Now: WebTime.Ms(now),
-            Camera: new WebCamera(host != null, host, FfmpegPath != null),
+            Camera: new WebCamera(host != null, host, FfmpegPath != null, CameraMoves),
             Recording: recording,
             Disk: new WebDisk(FreeSpaceValue.Text, low, RecordingsFolder),
             Detection: detection,
@@ -479,6 +480,31 @@ public partial class MainWindow
             Ui.InvokeAsync(() => main.CheckRecordingsFromWeb(fileNames, who)).Task;
 
         public Task StopChecksAsync() => Ui.InvokeAsync(() => main.StopScan_Click(main, new RoutedEventArgs())).Task;
+
+        private string? _movedBy;
+        private DateTime _movedAt;
+
+        public async Task<string?> MoveCameraAsync(CameraMove move, string hold, string who)
+        {
+            // (in the log once, not for every press)
+            if (who != _movedBy || DateTime.UtcNow - _movedAt > TimeSpan.FromMinutes(10)) Log($"Web: the camera is moved by {who}.");
+            (_movedBy, _movedAt) = (who, DateTime.UtcNow);
+            var camera = await Ui.InvokeAsync(() => main.Steering).Task.ConfigureAwait(false);
+            return await camera.MoveAsync(move, hold).ConfigureAwait(false);
+        }
+
+        public async Task<string?> StopCameraAsync(string hold)
+        {
+            var camera = await Ui.InvokeAsync(() => main.Steering).Task.ConfigureAwait(false);
+            return await camera.StopAsync(hold).ConfigureAwait(false);
+        }
+
+        public async Task<string?> CameraGoToAsync(string? preset, string who)
+        {
+            Log($"Web: the camera is sent to {(preset == null ? "its home position" : "a saved position")} by {who}.");
+            var camera = await Ui.InvokeAsync(() => main.Steering).Task.ConfigureAwait(false);
+            return await camera.GoToAsync(preset).ConfigureAwait(false);
+        }
 
         public Task<LiveSource?> LiveSourceAsync() => Ui.InvokeAsync(() =>
         {
