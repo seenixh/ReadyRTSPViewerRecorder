@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.16.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.17.0-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.16.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.17.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -303,8 +303,8 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
   - In recordings, am/pm in small letters can change a few seconds after noon and midnight (FFmpeg only knows
     AM/PM, so the app writes it). AM/PM changes on time.
 - **Weather:** the current weather with the date and time, for example
-  `11/28/2026 02:05:09 PM   41°F · Light rain · Sunset 4:21 PM`. It has the date and time's font, size and colors
-  and moves with it.
+  `11/28/2026 02:05:09 PM   41°F · Light rain · Sunset 4:21 PM`. It has the date and time's font, size, colors
+  and background, and moves with it.
   - **Place:** type a town, city or postal code and press **Find**. A state or country can follow a comma
     (`Springfield, Illinois`). When several places match, the first is chosen and the others are in a list.
   - **Where:** right or left of the time, or on its own line below or above the date and time.
@@ -333,12 +333,19 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
   - **Position:** any corner, the center of an edge, or the middle.
   - **Fine position:** move it anywhere with the **Left ↔ right** and **Top ↕ bottom** sliders (arrow keys
     move it in small steps), or drag it on the main window's preview. 0 % and 100 % put it right against
-    the edge of the picture, outline included. **Reset**, or choosing a position again, puts it back on
+    the edge of the picture, outline and background included. **Reset**, or choosing a position again, puts it back on
     the preset spot.
   - **Line alignment:** left, center or right.
   - **Font and size:** any installed font, bold where it has a bold style. Size is in pixels on a 1080p
     picture and scales with the camera's resolution.
-  - **Color, outline color and outline thickness.**
+  - **Text color.**
+  - **Outline:** a line around each letter, with its own color and thickness. Turn off **Outline around the
+    date, time and weather** or **Outline around the text** for plain letters.
+  - **Background:** a box behind it, so it's easy to read over any picture. Turn on **Background behind the
+    date, time and weather** or **Background behind the text**, then choose the color and how solid it is:
+    0 % is clear, and at 100 % none of the picture shows through. The box fits itself to the text; **Top and bottom**
+    and **Sides** set how far it reaches past the letters, from 0 (right against them) to 100 pixels on a
+    1080p picture.
   - If both are in exactly the same spot, the date and time go above the text.
 - **Add it to recordings:** FFmpeg draws it into the video. That means re-encoding instead of copying. In
   **Automatic**, the encoder is the graphics card's (NVIDIA NVENC, Intel Quick Sync or AMD AMF) when one
@@ -707,7 +714,7 @@ and works like a DVR for the current recording:
   dot while the live picture plays, and **Replay** is lit blue while a recording does (neither while live is
   paused). Clicking one shows a note over the picture that fades away after a couple of seconds:
   - **Live** goes back to the live picture (**LIVE VIEW ACTIVE**), or says it's **already active**;
-  - **Replay**, while you're watching live, says to click the timeline, which is where a replay starts.
+  - **Replay**, while you're watching live, says **Click timeline for replay**: that's where a replay starts.
 - **Back and forward buttons:** each jumps 10 seconds by default. Right-click either one to choose another
   length (1 second to 10 minutes), or **Custom…** for any length up to 24 hours, optionally for both
   directions. The buttons show the current length, and ← / → use the same lengths. At the live picture there's
@@ -876,7 +883,7 @@ This needs the .NET 10 SDK. The project uses WPF with the Fluent theme, LibVLCSh
 FFmpeg's segment muxer for recording. The recording logic is in `Services\FfmpegRecorder.cs`.
 
 There are tests (xUnit) for the log's masking of personal details (what must be masked and what must stay),
-the date and time's format, noticing that nothing is being recorded, the names used when the clocks go back,
+the date and time's format, its outline and background, noticing that nothing is being recorded, the names used when the clocks go back,
 the settings file's copy, the updates' logs, finding and moving cameras (against a pretend camera on this PC),
 and telling a camera that turns from things that move in front of it:
 

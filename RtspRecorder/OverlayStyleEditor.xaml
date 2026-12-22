@@ -5,6 +5,7 @@
     <!-- Edits the look and place of one overlay block (DataContext = an OverlayItem). -->
     <UserControl.Resources>
         <local:HexToBrushConverter x:Key="HexToBrush" />
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         <Style x:Key="SmallLabel" TargetType="TextBlock">
             <Setter Property="Margin" Value="2,10,0,4" />
             <Setter Property="FontSize" Value="12" />
@@ -19,6 +20,8 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -99,20 +102,13 @@
         <TextBlock Grid.Row="7" Style="{StaticResource SmallLabel}">
             <Run Text="Size:" /> <Run Text="{Binding SizeText, Mode=OneWay}" />
         </TextBlock>
-        <Slider Grid.Row="8" Minimum="8" Maximum="200" SmallChange="1" LargeChange="10" Value="{Binding Size}"
+        <Slider Grid.Row="8" VerticalAlignment="Center" Minimum="8" Maximum="200" SmallChange="1" LargeChange="10" Value="{Binding Size}"
                 IsSnapToTickEnabled="True" TickFrequency="1"
                 ToolTip="Text height in pixels on a 1080p picture. It scales with the camera's resolution." />
 
-        <TextBlock Grid.Row="7" Grid.Column="2" Style="{StaticResource SmallLabel}">
-            <Run Text="Outline:" /> <Run Text="{Binding OutlineText, Mode=OneWay}" />
-        </TextBlock>
-        <Slider Grid.Row="8" Grid.Column="2" Minimum="0" Maximum="10" SmallChange="1" LargeChange="1"
-                Value="{Binding OutlineWidth}" IsSnapToTickEnabled="True" TickFrequency="1"
-                ToolTip="Outline thickness in pixels. An outline keeps the text readable on any background." />
-
-        <TextBlock Grid.Row="9" Style="{StaticResource SmallLabel}" Text="Text color" />
-        <Button Grid.Row="10" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Click="TextColor_Click"
-                ToolTip="Choose the text color">
+        <TextBlock Grid.Row="7" Grid.Column="2" Style="{StaticResource SmallLabel}" Text="Text color" />
+        <Button Grid.Row="8" Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                Click="TextColor_Click" ToolTip="Choose the text color">
             <StackPanel Orientation="Horizontal">
                 <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" Margin="0,0,8,0"
                         BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
@@ -121,15 +117,87 @@
             </StackPanel>
         </Button>
 
-        <TextBlock Grid.Row="9" Grid.Column="2" Style="{StaticResource SmallLabel}" Text="Outline color" />
-        <Button Grid.Row="10" Grid.Column="2" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                Click="OutlineColor_Click" ToolTip="Choose the outline color">
-            <StackPanel Orientation="Horizontal">
-                <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" Margin="0,0,8,0"
-                        BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
-                        Background="{Binding OutlineColor, Converter={StaticResource HexToBrush}}" />
-                <TextBlock Text="{Binding OutlineColor}" VerticalAlignment="Center" />
-            </StackPanel>
-        </Button>
+        <!-- The outline; its color and thickness show while it's on -->
+        <CheckBox Grid.Row="9" Grid.ColumnSpan="3" Margin="0,12,0,0" IsChecked="{Binding HasOutline}"
+                  ToolTip="A line around each letter, which keeps it readable on any picture. Turn it off for plain letters.">
+            <TextBlock TextWrapping="Wrap" Text="{Binding OutlineLabel, Mode=OneWay}" />
+        </CheckBox>
+        <Grid Grid.Row="10" Grid.ColumnSpan="3" Visibility="{Binding HasOutline, Converter={StaticResource BoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Style="{StaticResource SmallLabel}" Text="Outline color" />
+            <Button Grid.Row="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Click="OutlineColor_Click" ToolTip="Choose the outline color">
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" Margin="0,0,8,0"
+                            BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
+                            Background="{Binding OutlineColor, Converter={StaticResource HexToBrush}}" />
+                    <TextBlock Text="{Binding OutlineColor}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <TextBlock Grid.Column="2" Style="{StaticResource SmallLabel}">
+                <Run Text="Outline thickness:" /> <Run Text="{Binding OutlineText, Mode=OneWay}" />
+            </TextBlock>
+            <Slider Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Minimum="1" Maximum="10" SmallChange="1" LargeChange="1"
+                    Value="{Binding OutlineThickness}" IsSnapToTickEnabled="True" TickFrequency="1"
+                    AutomationProperties.Name="Outline thickness" ToolTip="Outline thickness in pixels" />
+        </Grid>
+
+        <!-- A box behind the whole block; its color, opacity and size show while it's on -->
+        <CheckBox Grid.Row="11" Grid.ColumnSpan="3" Margin="0,12,0,0" IsChecked="{Binding Background}"
+                  ToolTip="A box behind it, so it's easy to read over any picture. You choose its color, opacity and size.">
+            <TextBlock TextWrapping="Wrap" Text="{Binding BackgroundLabel, Mode=OneWay}" />
+        </CheckBox>
+        <Grid Grid.Row="12" Grid.ColumnSpan="3" Visibility="{Binding Background, Converter={StaticResource BoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="10" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Style="{StaticResource SmallLabel}" Text="Background color" />
+            <Button Grid.Row="1" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                    Click="BackgroundColor_Click" ToolTip="Choose the background color">
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="18" Height="18" CornerRadius="3" BorderThickness="1" Margin="0,0,8,0"
+                            BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}"
+                            Background="{Binding BackgroundColor, Converter={StaticResource HexToBrush}}" />
+                    <TextBlock Text="{Binding BackgroundColor}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <TextBlock Grid.Column="2" Style="{StaticResource SmallLabel}">
+                <Run Text="Background opacity:" /> <Run Text="{Binding BackgroundOpacityText, Mode=OneWay}" />
+            </TextBlock>
+            <Slider Grid.Row="1" Grid.Column="2" VerticalAlignment="Center" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+                    Value="{Binding BackgroundOpacity}" IsSnapToTickEnabled="True" TickFrequency="1"
+                    AutomationProperties.Name="Background opacity"
+                    ToolTip="0 % is clear; at 100 % none of the picture shows through" />
+            <TextBlock Grid.Row="2" Style="{StaticResource SmallLabel}">
+                <Run Text="Top and bottom:" /> <Run Text="{Binding BackgroundTopBottomText, Mode=OneWay}" />
+            </TextBlock>
+            <Slider Grid.Row="3" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5"
+                    Value="{Binding BackgroundTopBottom}" IsSnapToTickEnabled="True" TickFrequency="1"
+                    AutomationProperties.Name="Background top and bottom"
+                    ToolTip="How far the background reaches above and below the text, in pixels on a 1080p picture. 0 fits it right to the letters." />
+            <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource SmallLabel}">
+                <Run Text="Sides:" /> <Run Text="{Binding BackgroundSidesText, Mode=OneWay}" />
+            </TextBlock>
+            <Slider Grid.Row="3" Grid.Column="2" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5"
+                    Value="{Binding BackgroundSides}" IsSnapToTickEnabled="True" TickFrequency="1"
+                    AutomationProperties.Name="Background sides"
+                    ToolTip="How far the background reaches past the text on the left and right, in pixels on a 1080p picture. 0 fits it right to the letters." />
+        </Grid>
     </Grid>
 </UserControl>

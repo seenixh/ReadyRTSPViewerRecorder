@@ -83,6 +83,8 @@ public partial class MainWindow
         var timestamp = overlay.Timestamp;
         var weather = timestamp.Weather;
         string OnOff(bool on) => on ? "on" : "off";
+        string BackgroundOf(OverlayItem item) => item.Background ? $"{item.BackgroundColor} {item.BackgroundOpacityText}, {item.BackgroundTopBottom}/{item.BackgroundSides} px" : "off";
+        string OutlineOf(OverlayItem item) => item.HasOutline ? item.OutlineText : "off";
         var lines = new List<string>();
         try
         {
@@ -93,7 +95,8 @@ public partial class MainWindow
                       $"starts with the app: {(s.AutoStartOnLaunch ? "yes" : "no")}");
             if (_recorder?.VideoEncoder is { } encoder) lines.Add($"The recording is encoded with {FfmpegRecorder.DescribeEncoder(encoder)}.");
             lines.Add($"Overlay: date and time {OnOff(timestamp.Enabled)} ({string.Join(" / ", timestamp.ClockLines(DateTime.Now))}" +
-                      $"; format \"{timestamp.Parts}\"); text {OnOff(overlay.Text.Enabled)}; " +
+                      $"; format \"{timestamp.Parts}\"; outline {OutlineOf(timestamp)}; background {BackgroundOf(timestamp)}); " +
+                      $"text {OnOff(overlay.Text.Enabled)} (outline {OutlineOf(overlay.Text)}; background {BackgroundOf(overlay.Text)}); " +
                       $"in recordings {OnOff(overlay.BurnIntoRecordings)}; on the live picture {OnOff(overlay.ShowOnLive)}; " +
                       $"encoder {overlay.Encoder}");
             lines.Add(weather.Enabled

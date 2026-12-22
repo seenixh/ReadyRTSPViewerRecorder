@@ -65,7 +65,10 @@ public abstract class OverlayItem : ObservableSettings
     private double _size = 36;
     private string _color = "#FFFFFF";
     private string _outlineColor = "#000000";
-    private int _outlineWidth = 2;
+    private int _outlineWidth = 2, _outlineWhenOn = 2;
+    private bool _background;
+    private string _backgroundColor = "#000000";
+    private int _backgroundOpacity = 50, _backgroundTopBottom = 2, _backgroundSides = 6;
     private double? _x;
     private double? _y;
 
@@ -161,7 +164,98 @@ public abstract class OverlayItem : ObservableSettings
     public int OutlineWidth
     {
         get => _outlineWidth;
-        set { if (Set(ref _outlineWidth, Math.Clamp(value, 0, 10))) OnPropertyChanged(nameof(OutlineText)); }
+        set
+        {
+            if (!Set(ref _outlineWidth, Math.Clamp(value, 0, 10))) return;
+            if (_outlineWidth > 0) _outlineWhenOn = _outlineWidth;
+            OnPropertyChanged(nameof(HasOutline));
+            OnPropertyChanged(nameof(OutlineThickness));
+            OnPropertyChanged(nameof(OutlineText));
+        }
+    }
+
+    /// <summary>The outline's switch on the Overlay card. Turned on again, it's as thick as it was.</summary>
+    [JsonIgnore]
+    public bool HasOutline
+    {
+        get => OutlineWidth > 0;
+        set { if (value != HasOutline) OutlineWidth = value ? _outlineWhenOn : 0; }
+    }
+
+    /// <summary>The outline's slider on the Overlay card, 1 to 10 (only the switch turns the outline off or on).</summary>
+    [JsonIgnore]
+    public int OutlineThickness
+    {
+        get => _outlineWhenOn;
+        set
+        {
+            _outlineWhenOn = Math.Clamp(value, 1, 10);
+            if (HasOutline) OutlineWidth = _outlineWhenOn;
+        }
+    }
+
+    /// <summary>What the outline is around, for its switch on the Overlay card.</summary>
+    [JsonIgnore] public abstract string OutlineLabel { get; }
+
+    /// <summary>A box in <see cref="BackgroundColor"/> behind the whole block.</summary>
+    public bool Background { get => _background; set => Set(ref _background, value); }
+
+    public string BackgroundColor { get => _backgroundColor; set => Set(ref _backgroundColor, NormalizeColor(value, "#000000")); }
+
+    /// <summary>How solid the background is, in percent: 0 = clear, 100 = nothing of the picture shows through.</summary>
+    public int BackgroundOpacity
+    {
+        get => _backgroundOpacity;
+        set { if (Set(ref _backgroundOpacity, Math.Clamp(value, 0, 100))) OnPropertyChanged(nameof(BackgroundOpacityText)); }
+    }
+
+    /// <summary>How far the background reaches above and below the text (and its outline), in pixels at 1080p.</summary>
+    public int BackgroundTopBottom
+    {
+        get => _backgroundTopBottom;
+        set { if (Set(ref _backgroundTopBottom, Math.Clamp(value, 0, 100))) OnPropertyChanged(nameof(BackgroundTopBottomText)); }
+    }
+
+    /// <summary>How far the background reaches past the text (and its outline) on the left and right, in pixels at 1080p.</summary>
+    public int BackgroundSides
+    {
+        get => _backgroundSides;
+        set { if (Set(ref _backgroundSides, Math.Clamp(value, 0, 100))) OnPropertyChanged(nameof(BackgroundSidesText)); }
+    }
+
+    [JsonIgnore] public string BackgroundTopBottomText => $"{BackgroundTopBottom} px";
+    [JsonIgnore] public string BackgroundSidesText => $"{BackgroundSides} px";
+    [JsonIgnore] public string BackgroundOpacityText => $"{BackgroundOpacity} %";
+    [JsonIgnore] public bool HasBackground => Background && BackgroundOpacity > 0;
+
+    /// <summary>What the background is behind, for its switch on the Overlay card.</summary>
+    [JsonIgnore] public abstract string BackgroundLabel { get; }
+
+    /// <summary>How far the background reaches above and below the letters, in pixels at 1080p (0 without one).</summary>
+    [JsonIgnore] public double BackgroundReach => HasBackground ? OutlineWidth + BackgroundTopBottom : 0;
+
+    /// <summary>
+    /// The room the block takes around its letters, in whole pixels of a picture <paramref name="pictureHeight"/>
+    /// lines high: the outline, and the background past it. X is on the left and right, Y above and below.
+    /// </summary>
+    public (int X, int Y) MarginPixels(double pictureHeight)
+    {
+        if (!HasBackground) return (OutlineWidth, OutlineWidth);
+        int Past(int size) => OutlineWidth + (int)Math.Round(size * pictureHeight / 1080, MidpointRounding.AwayFromZero);
+        return (Past(BackgroundSides), Past(BackgroundTopBottom));
+    }
+
+    /// <summary>The background as drawtext options (none without one).</summary>
+    public IReadOnlyList<string> FfmpegBackground(double pictureHeight)
+    {
+        if (!HasBackground) return [];
+        var (x, y) = MarginPixels(pictureHeight);
+        return
+        [
+            "box=1",
+            $"boxcolor=0x{BackgroundColor.TrimStart('#')}@{(BackgroundOpacity / 100.0).ToString("0.##", CultureInfo.InvariantCulture)}",
+            string.Create(CultureInfo.InvariantCulture, $"boxborderw={y}|{x}"), // (top and bottom | left and right)
+        ];
     }
 
     /// <summary>The position list on the Overlay card. Choosing a position there also undoes any fine-tuning.</summary>
@@ -177,7 +271,7 @@ public abstract class OverlayItem : ObservableSettings
     }
     [JsonIgnore] public int AlignIndex { get => (int)Align; set => Align = (OverlayAlign)Math.Clamp(value, 0, 2); }
     [JsonIgnore] public string SizeText => $"{Size:0} px";
-    [JsonIgnore] public string OutlineText => OutlineWidth == 0 ? "None" : $"{OutlineWidth} px";
+    [JsonIgnore] public string OutlineText => $"{OutlineThickness} px";
 
     /// <summary>The lines as they read at <paramref name="now"/> (for the live picture).</summary>
     public abstract IReadOnlyList<string> PreviewLines(DateTime now);
@@ -208,6 +302,9 @@ public sealed class TimestampOverlay : OverlayItem, IJsonOnDeserialized
 {
     private string? _parts;
     private WeatherOptions _weather = new();
+
+    public override string BackgroundLabel => "Background behind the date, time and weather";
+    public override string OutlineLabel => "Outline around the date, time and weather";
 
     /// <summary>Between the time and the weather when they share a line.</summary>
     private const string WeatherGap = "   ";
@@ -331,6 +428,9 @@ public sealed class TextOverlay : OverlayItem
     {
         Position = OverlayPosition.BottomLeft;
     }
+
+    public override string BackgroundLabel => "Background behind the text";
+    public override string OutlineLabel => "Outline around the text";
 
     public int LineCount
     {

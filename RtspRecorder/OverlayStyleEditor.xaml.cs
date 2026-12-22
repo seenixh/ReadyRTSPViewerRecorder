@@ -42,6 +42,11 @@ public partial class OverlayStyleEditor : UserControl
         if (DataContext is OverlayItem item && PickColor(item.OutlineColor) is { } color) item.OutlineColor = color;
     }
 
+    private void BackgroundColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is OverlayItem item && PickColor(item.BackgroundColor) is { } color) item.BackgroundColor = color;
+    }
+
     /// <summary>Opens the Windows color picker. Returns "#RRGGBB", or null if cancelled.</summary>
     private string? PickColor(string current)
     {

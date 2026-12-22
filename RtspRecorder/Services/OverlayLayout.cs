@@ -130,8 +130,8 @@ public readonly record struct Placement(int Column, VerticalAnchor Anchor, doubl
 
 /// <summary>
 /// Where overlay blocks go. Shared by the live preview and the FFmpeg filter so both put the text in the same place.
-/// Text is placed by its visible letters (as FFmpeg measures it), and is always kept inside the picture with its
-/// outline, so 0 % and 100 % put it right against the edge.
+/// Text is placed as FFmpeg measures it (as wide as its longest line, as high as its visible letters), and is always
+/// kept inside the picture with its outline and background, so 0 % and 100 % put it right against the edge.
 /// </summary>
 public static class OverlayLayout
 {
@@ -150,7 +150,7 @@ public static class OverlayLayout
         var first = sameSpot[0];
         var second = sameSpot[1];
         double h1 = EstimatedHeight(first), h2 = EstimatedHeight(second);
-        double gap = 0.3 * Math.Max(first.Size, second.Size);
+        double gap = 0.3 * Math.Max(first.Size, second.Size) + first.BackgroundReach + second.BackgroundReach;
         bool isFirst = ReferenceEquals(item, first);
 
         return row switch
@@ -168,8 +168,11 @@ public static class OverlayLayout
         return ((lines - 1) * FontCatalog.LineSpacing(item.FontFamily) + 0.95) * item.Size;
     }
 
-    /// <summary>FFmpeg drawtext x and y expressions (w, h = picture size; tw, th = size of the text's letters).</summary>
-    public static (string X, string Y) FfmpegPosition(OverlayItem item, IReadOnlyList<OverlayItem> shown)
+    /// <summary>
+    /// FFmpeg drawtext x and y expressions (w, h = picture size; tw, th = size of the text's letters), for a picture
+    /// <paramref name="pictureHeight"/> lines high (only a background goes by it).
+    /// </summary>
+    public static (string X, string Y) FfmpegPosition(OverlayItem item, IReadOnlyList<OverlayItem> shown, double pictureHeight)
     {
         var p = Place(item, shown);
         string ax = Num(p.X) + "*w";
@@ -188,9 +191,10 @@ public static class OverlayLayout
             VerticalAnchor.Center => $"{ay}-th/2",
             _ => p.Offset < 0 ? $"{ay}-{off}" : $"{ay}+{off}",
         };
-        // Keep the text and its outline inside the picture.
-        string b = item.OutlineWidth.ToString(CultureInfo.InvariantCulture);
-        return ($"max({b},min(w-tw-{b},{x}))", $"max({b},min(h-th-{b},{y}))");
+        // Keep the text with its outline and background inside the picture.
+        var (mx, my) = item.MarginPixels(pictureHeight);
+        return (string.Create(CultureInfo.InvariantCulture, $"max({mx},min(w-tw-{mx},{x}))"),
+                string.Create(CultureInfo.InvariantCulture, $"max({my},min(h-th-{my},{y}))"));
     }
 
     public static string Num(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
@@ -207,7 +211,11 @@ public static class OverlayFilter
     /// Read the date/time file again every this many frames while recording (0 = never), so the weather in it can
     /// change: see <see cref="WriteTimestampFile"/>.
     /// </param>
-    public static string? Build(OverlaySettings settings, string textFolder, int timestampReload = 0)
+    /// <param name="pictureHeight">
+    /// The camera picture's height, which a background's edge around the text goes by (drawtext takes that in whole
+    /// pixels only; everything else it works out from the picture itself).
+    /// </param>
+    public static string? Build(OverlaySettings settings, string textFolder, int timestampReload = 0, double pictureHeight = 1080)
     {
         var shown = settings.ShownItems;
         if (shown.Count == 0) return null;
@@ -231,7 +239,7 @@ public static class OverlayFilter
             var font = FontCatalog.FindFile(item.FontFamily, item.Bold).Path
                        ?? FontCatalog.FindFile("Arial", item.Bold).Path
                        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
-            var (x, y) = OverlayLayout.FfmpegPosition(item, shown);
+            var (x, y) = OverlayLayout.FfmpegPosition(item, shown, pictureHeight);
 
             var options = new List<string>
             {
@@ -245,6 +253,7 @@ public static class OverlayFilter
                 "x=" + Value(x),
                 "y=" + Value(y),
             };
+            options.AddRange(item.FfmpegBackground(pictureHeight));
             if (item is TimestampOverlay && timestampReload > 0)
                 options.Add("reload=" + timestampReload.ToString(CultureInfo.InvariantCulture));
             filters.Add("drawtext=" + string.Join(":", options));

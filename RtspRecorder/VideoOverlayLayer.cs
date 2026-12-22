@@ -156,8 +156,9 @@ public sealed class VideoOverlayLayer : FrameworkElement
         var now = _fixedTime ?? DateTime.Now;
         _drawnSecond = now.Ticks / TimeSpan.TicksPerSecond;
         double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        double unit = picture.Height / 1080;                                   // sizes are pixels at 1080p
-        _videoPixel = picture.Height / (_videoSize.Height > 0 ? _videoSize.Height : 1080); // outline is in video pixels
+        double unit = picture.Height / 1080;              // sizes are pixels at 1080p
+        _videoHeight = _videoSize.Height > 0 ? _videoSize.Height : 1080;
+        _videoPixel = picture.Height / _videoHeight;      // the outline and the background's edge are in video pixels
 
         dc.PushClip(new RectangleGeometry(picture));
         foreach (var item in items)
@@ -171,6 +172,7 @@ public sealed class VideoOverlayLayer : FrameworkElement
             double em = item.Size * unit;
             double lineHeight = em * FontCatalog.LineSpacing(item.FontFamily);
             double border = item.OutlineWidth * _videoPixel;
+            var (marginX, marginY) = Margins(item);
             var fill = ToBrush(item.Color);
             var outline = item.OutlineWidth > 0
                 ? new Pen(ToBrush(item.OutlineColor), 2 * border) { LineJoin = PenLineJoin.Round }
@@ -195,14 +197,15 @@ public sealed class VideoOverlayLayer : FrameworkElement
             var ink = letters.Bounds;
             if (ink.IsEmpty || ink.Width <= 0 || ink.Height <= 0) continue;
 
-            // Placed by the letters (as FFmpeg measures text), kept inside the picture with the outline.
+            // Placed as FFmpeg measures text (as wide as the longest line, as high as the letters; so it doesn't move
+            // from second to second), kept inside the picture with the outline and the background.
             var place = OverlayLayout.Place(item, items);
             double anchorX = picture.Left + place.X * picture.Width;
             double left = place.Column switch
             {
                 0 => anchorX,
-                1 => anchorX - ink.Width / 2,
-                _ => anchorX - ink.Width,
+                1 => anchorX - blockWidth / 2,
+                _ => anchorX - blockWidth,
             };
             double anchorY = picture.Top + place.Y * picture.Height;
             double offset = place.Offset * unit;
@@ -213,30 +216,38 @@ public sealed class VideoOverlayLayer : FrameworkElement
                 VerticalAnchor.Center => anchorY - ink.Height / 2,
                 _ => anchorY + offset,
             };
-            left = KeepWithin(left, picture.Left + border, picture.Right - border - ink.Width);
-            top = KeepWithin(top, picture.Top + border, picture.Bottom - border - ink.Height);
-            var placed = new Rect(left, top, ink.Width, ink.Height);
-            _blocks.Add((item, placed));
+            left = KeepWithin(left, picture.Left + marginX, picture.Right - marginX - blockWidth);
+            top = KeepWithin(top, picture.Top + marginY, picture.Bottom - marginY - ink.Height);
+            var placed = new Rect(left, top, blockWidth, ink.Height);
+            var grab = Rect.Inflate(placed, Math.Max(6, marginX), Math.Max(6, marginY));
+            _blocks.Add((item, placed, grab));
+            if (item.HasBackground) dc.DrawRectangle(ToBrush(item.BackgroundColor, item.BackgroundOpacity), null, Rect.Inflate(placed, marginX, marginY));
 
             if (_allowDrag)
             {
                 // An almost invisible fill makes the whole block grabbable (fully clear pixels let the mouse through).
-                dc.DrawRectangle(GrabBrush, null, GrabArea(placed));
+                dc.DrawRectangle(GrabBrush, null, grab);
             }
 
-            dc.PushTransform(new TranslateTransform(left - ink.Left, top - ink.Top));
+            dc.PushTransform(new TranslateTransform(left, top - ink.Top));
             if (outline != null) dc.DrawGeometry(null, outline, letters);
             dc.DrawGeometry(fill, null, letters);
             dc.Pop();
 
             if (_allowDrag && (ReferenceEquals(item, _hoverItem) || ReferenceEquals(item, _dragItem)))
             {
-                var frame = GrabArea(placed);
-                dc.DrawRectangle(null, FramePenLight, frame);
-                dc.DrawRectangle(null, FramePenDark, frame);
+                dc.DrawRectangle(null, FramePenLight, grab);
+                dc.DrawRectangle(null, FramePenDark, grab);
             }
         }
         dc.Pop();
+    }
+
+    /// <summary>The room around a block's letters (outline and background), in this element's units.</summary>
+    private (double X, double Y) Margins(OverlayItem item)
+    {
+        var (x, y) = item.MarginPixels(_videoHeight);
+        return (x * _videoPixel, y * _videoPixel);
     }
 
     private static double KeepWithin(double value, double min, double max) => max < min ? min : Math.Clamp(value, min, max);
@@ -253,8 +264,10 @@ public sealed class VideoOverlayLayer : FrameworkElement
         return freezable;
     }
 
-    private readonly List<(OverlayItem Item, Rect Letters)> _blocks = [];
+    /// <summary>The blocks as drawn: where the letters are, and where the mouse can take hold of them.</summary>
+    private readonly List<(OverlayItem Item, Rect Letters, Rect Grab)> _blocks = [];
     private Rect _picture;
+    private double _videoHeight = 1080;
     private double _videoPixel = 1;
     private bool _allowDrag;
     private OverlayItem? _hoverItem;
@@ -274,16 +287,10 @@ public sealed class VideoOverlayLayer : FrameworkElement
         }
     }
 
-    private static Rect GrabArea(Rect letters)
-    {
-        letters.Inflate(6, 6);
-        return letters;
-    }
-
     private OverlayItem? BlockAt(Point point)
     {
         for (int i = _blocks.Count - 1; i >= 0; i--)
-            if (GrabArea(_blocks[i].Letters).Contains(point)) return _blocks[i].Item;
+            if (_blocks[i].Grab.Contains(point)) return _blocks[i].Item;
         return null;
     }
 
@@ -354,15 +361,15 @@ public sealed class VideoOverlayLayer : FrameworkElement
 
     /// <summary>
     /// Gives <paramref name="item"/> the fine position that puts its letters at <paramref name="letters"/> (in this
-    /// element's coordinates), kept inside the picture with the outline.
+    /// element's coordinates), kept inside the picture with the outline and the background.
     /// </summary>
     internal void MoveBlock(OverlayItem item, Rect letters)
     {
         var picture = _picture;
         if (picture.Width < 1 || picture.Height < 1) return;
-        double border = item.OutlineWidth * _videoPixel;
-        double left = KeepWithin(letters.Left, picture.Left + border, picture.Right - border - letters.Width);
-        double top = KeepWithin(letters.Top, picture.Top + border, picture.Bottom - border - letters.Height);
+        var (marginX, marginY) = Margins(item);
+        double left = KeepWithin(letters.Left, picture.Left + marginX, picture.Right - marginX - letters.Width);
+        double top = KeepWithin(letters.Top, picture.Top + marginY, picture.Bottom - marginY - letters.Height);
 
         // The fine position is where the side of the text named by its position goes (see OverlayItem.X / Y).
         int column = (int)item.Position % 3, row = (int)item.Position / 3;
@@ -403,11 +410,11 @@ public sealed class VideoOverlayLayer : FrameworkElement
         return new Rect((width - w) / 2, (height - h) / 2, w, h);
     }
 
-    private static Brush ToBrush(string hex)
+    private static Brush ToBrush(string hex, int opacityPercent = 100)
     {
         try
         {
-            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)) { Opacity = opacityPercent / 100.0 };
             brush.Freeze();
             return brush;
         }

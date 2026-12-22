@@ -675,7 +675,7 @@ public partial class MainWindow : Window
                 // FFmpeg reads the date/time file again every few frames: the weather in it changes, and can be
                 // turned on while recording.
                 var overlayFolder = Path.Combine(AppSettings.SettingsFolder, "overlay");
-                videoFilter = OverlayFilter.Build(_settings.Overlay, overlayFolder, clockReload);
+                videoFilter = OverlayFilter.Build(_settings.Overlay, overlayFolder, clockReload, PictureHeight());
                 if (videoFilter != null && clockReload > 0) RecordingClockStarted(overlayFolder);
             }
             catch (Exception ex)
@@ -1041,7 +1041,11 @@ public partial class MainWindow : Window
                 {
                     PreviewStatusText.Text = $"Live · {width}×{height}";
                     var size = VideoOverlayLayer.DisplaySize(_player);
-                    if (!size.IsEmpty) PreviewOverlay.VideoSize = size;
+                    if (!size.IsEmpty)
+                    {
+                        PreviewOverlay.VideoSize = size;
+                        _settings.PictureHeight = (int)height;
+                    }
                 }
             }
             catch
@@ -1401,6 +1405,15 @@ public partial class MainWindow : Window
         OnWeatherSettingsChanged();
     }
 
+    /// <summary>
+    /// The camera picture's height, for the overlay's background: as playing now, or as it was the last time (when
+    /// recording starts before the picture is there).
+    /// </summary>
+    private double PictureHeight() =>
+        PreviewOverlay.VideoSize is { IsEmpty: false, Height: > 0 } size ? size.Height
+        : _settings.PictureHeight is >= 100 and <= 10000 ? _settings.PictureHeight
+        : 1080;
+
     private void UpdateOverlayHint()
     {
         var overlay = _settings.Overlay;
@@ -1420,7 +1433,7 @@ public partial class MainWindow : Window
                     ? " The current recording started without it; it's added the next time you start recording."
                     : RecordingReadsClock
                         ? $" The current recording has it{encoded}. Changes to how the date and time read, and the weather (turning it on " +
-                          "too), show in it within seconds; other changes (where it is, the font and colors, your text) apply the next " +
+                          "too), show in it within seconds; other changes (where it is, the font, colors and background, your text) apply the next " +
                           "time you start recording."
                         : $" The current recording has it{encoded}; changes apply the next time you start recording.";
             }

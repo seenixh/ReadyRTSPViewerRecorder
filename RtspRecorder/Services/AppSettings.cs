@@ -143,6 +143,8 @@ public sealed class AppSettings
 
     // --- Date/time and text drawn on the video ---
     public OverlaySettings Overlay { get; set; } = new();
+    /// <summary>The camera picture's height the last time it played (0 = never); the overlay's background goes by it.</summary>
+    public int PictureHeight { get; set; }
 
     // --- Finding people and vehicles ---
     public DetectionSettings Detection { get; set; } = new();

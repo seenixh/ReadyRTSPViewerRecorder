@@ -15,10 +15,11 @@
         <SolidColorBrush x:Key="ReplayBrush" Color="#0F6CBD" />
         <SolidColorBrush x:Key="PlaybackBrush" Color="#8764B8" />
         <SolidColorBrush x:Key="IdleBadgeBrush" Color="#5A5A5A" />
-        <!-- A button under the mouse (or with its menu open), and pressed: see-through grey, so it's as easy to see in
-             dark mode, in light mode and over the picture in full screen (the theme's own are barely there) -->
-        <SolidColorBrush x:Key="HoverShadeBrush" Color="#66575757" />
-        <SolidColorBrush x:Key="PressShadeBrush" Color="#99575757" />
+        <!-- A button under the mouse (or with its menu open), and pressed: a middle grey, so it stands out from a dark
+             bar (as lighter), a light one (as darker) and the picture in full screen. A darker grey is fainter in dark
+             mode, not stronger: it gets closer to the bar's own colour. -->
+        <SolidColorBrush x:Key="HoverShadeBrush" Color="#99808080" />
+        <SolidColorBrush x:Key="PressShadeBrush" Color="#CC8C8C8C" />
 
         <Style x:Key="Icon" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
@@ -108,7 +109,7 @@
             <Setter Property="Margin" Value="0,-5,2,-5" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#F0303F" />
+                    <Setter Property="Background" Value="#F7535F" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter Property="Background" Value="#C50F1F" />
@@ -268,10 +269,10 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Shade" Property="Opacity" Value="0.09" />
+                                <Setter TargetName="Shade" Property="Opacity" Value="0.25" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Shade" Property="Opacity" Value="0.16" />
+                                <Setter TargetName="Shade" Property="Opacity" Value="0.35" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -295,10 +296,10 @@
             <Setter Property="Border.CornerRadius" Value="6" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#48FFFFFF" />
+                    <Setter Property="Background" Value="#66FFFFFF" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="#80FFFFFF" />
+                    <Setter Property="Background" Value="#99FFFFFF" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -857,17 +858,16 @@
                                 AutomationProperties.Name="Speed">
                             <TextBlock x:Name="SpeedText" Text="1×" VerticalAlignment="Center" />
                         </Button>
-                        <!-- Live | Replay: which of the two is on the screen (lit); see UpdateLiveSwitch -->
-                        <Button x:Name="LiveButton" Style="{StaticResource SwitchLeft}" Margin="4,0,0,0"
-                                Click="LiveButton_Click" AutomationProperties.Name="Live" ToolTip="The live picture (L or End)">
+                        <!-- Live | Replay: which of the two is on the screen (lit); see UpdateLiveSwitch (their tooltips too) -->
+                        <Button x:Name="LiveButton" MouseEnter="SwitchHalf_MouseChanged" MouseLeave="SwitchHalf_MouseChanged" Style="{StaticResource SwitchLeft}" Margin="4,0,0,0"
+                                Click="LiveButton_Click" AutomationProperties.Name="Live">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse x:Name="LiveDot" Width="10" Height="10" Margin="0,1,7,0" VerticalAlignment="Center" />
                                 <TextBlock Text="Live" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="ReplayButton" Style="{StaticResource SwitchRight}" Margin="0"
-                                Click="ReplayButton_Click" AutomationProperties.Name="Replay"
-                                ToolTip="Replay: click the timeline where you want it to start">
+                        <Button x:Name="ReplayButton" MouseEnter="SwitchHalf_MouseChanged" MouseLeave="SwitchHalf_MouseChanged" Style="{StaticResource SwitchRight}" Margin="0"
+                                Click="ReplayButton_Click" AutomationProperties.Name="Replay">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse x:Name="ReplayDot" Width="10" Height="10" Margin="0,1,7,0" VerticalAlignment="Center" />
                                 <TextBlock Text="Replay" VerticalAlignment="Center" />

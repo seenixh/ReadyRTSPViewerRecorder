@@ -2064,14 +2064,19 @@ public partial class ViewerWindow : Window
     {
         bool replay = _mode != Mode.Live, live = !replay && _liveActive && _liveFrozenAt == null;
         LiveButton.Background = LiveHalf;
-        LiveButton.Foreground = live ? System.Windows.Media.Brushes.White : OffText;
+        LiveButton.Foreground = live || LiveButton.IsMouseOver ? System.Windows.Media.Brushes.White : OffText;
         LiveDot.Fill = live && _livePlaying ? (Brush)FindResource("LiveBrush") : OffDot;
         ReplayButton.Background = replay ? (Brush)FindResource("ReplayBrush") : ReplayHalf;
-        ReplayButton.Foreground = replay ? System.Windows.Media.Brushes.White : OffText;
+        ReplayButton.Foreground = replay || ReplayButton.IsMouseOver ? System.Windows.Media.Brushes.White : OffText;
         ReplayDot.Fill = replay ? System.Windows.Media.Brushes.White : OffDot;
+        LiveButton.ToolTip = live ? "Live view active" : "Click for live view (L or End)";
+        ReplayButton.ToolTip = replay ? "Replay active" : "Click timeline for replay";
         System.Windows.Automation.AutomationProperties.SetItemStatus(LiveButton, live ? "active" : "not active");
         System.Windows.Automation.AutomationProperties.SetItemStatus(ReplayButton, replay ? "active" : "not active");
     }
+
+    /// <summary>The half under the mouse has white words, also when it isn't lit: grey ones are hard to read on the shade.</summary>
+    private void SwitchHalf_MouseChanged(object sender, System.Windows.Input.MouseEventArgs e) => UpdateLiveSwitch();
 
     /// <summary>Live was asked for: say so when its picture is there.</summary>
     private bool _announceLive;
@@ -2597,7 +2602,7 @@ public partial class ViewerWindow : Window
 
     private void ReplayButton_Click(object sender, RoutedEventArgs e) => ShowNote(
         _mode != Mode.Live ? "Replay already active."
-        : TimelineSlider.IsEnabled ? "Click timeline to start replay"
+        : TimelineSlider.IsEnabled ? "Click timeline for replay."
         : "There's nothing recorded to replay yet.");
 
     private void SnapshotButton_Click(object sender, RoutedEventArgs e) => TakeSnapshot();
