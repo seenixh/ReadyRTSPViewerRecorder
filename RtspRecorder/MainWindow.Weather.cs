@@ -19,12 +19,12 @@ public partial class MainWindow
     private CancellationTokenSource? _placeSearch;
     private bool _listingPlaces;
 
-    // The folder of the running recording's date/time file, which FFmpeg reads again every few frames. Null when the
-    // recording has no date and time.
-    private string? _recordingOverlayFolder;
-    private readonly object _weatherFileLock = new();
-    private string? _weatherFileWanted;
-    private string? _weatherFileWritten;
+    // The overlay's texts for the running recording (small files, which FFmpeg reads again every few frames)
+    private static string RecordingOverlayFolder => System.IO.Path.Combine(AppSettings.SettingsFolder, "overlay");
+    private int _recordingReload = 1;
+    private readonly object _recordingTextsLock = new();
+    private string? _recordingTextsWanted;
+    private string? _recordingTextsWritten;
 
     private void SetUpWeather()
     {
@@ -47,14 +47,14 @@ public partial class MainWindow
             _ = OverlayFilter.CheckReloadAsync(ffmpeg); // how often a recording can read the weather again
         _weatherOn = on;
         UpdateWeatherStatus();
-        UpdateRecordingWeather();
+        _ = UpdateRecordingTextsAsync();
     }
 
     private void OnWeatherUpdated()
     {
         if (_closing) return;
         UpdateWeatherStatus();
-        UpdateRecordingWeather();
+        _ = UpdateRecordingTextsAsync();
     }
 
     private void UpdateWeatherStatus()
@@ -105,21 +105,15 @@ public partial class MainWindow
     {
         if (!_settings.Overlay.Timestamp.Weather.Enabled) return;
         UpdateWeatherStatus();
-        UpdateRecordingWeather();
+        _ = UpdateRecordingTextsAsync();
     }
 
-    /// <summary>
-    /// Called when recording starts with the overlay: whether it reads the date/time file again (every few frames).
-    /// It does whenever the date and time are in it, so the weather can come and go and change in it while recording
-    /// (turned on after recording started, too). Returns how often, in frames (0 = never).
-    /// </summary>
-    private int PrepareRecordingClock(string ffmpeg)
+    /// <summary>Called when recording starts: how often FFmpeg is to read the overlay's texts again.</summary>
+    private void PrepareRecordingOverlay(string ffmpeg)
     {
-        _recordingOverlayFolder = null;
-        lock (_weatherFileLock) _weatherFileWritten = null;
-        if (!_settings.Overlay.Timestamp.IsShown) return 0;
+        lock (_recordingTextsLock) _recordingTextsWritten = null;
         // Whether this FFmpeg's reload takes a number of frames (usually known since the app started; FFmpeg answers
-        // in a moment). Unknown, it reads the file every frame, which works with every FFmpeg.
+        // in a moment). Unknown, it reads the files every frame, which works with every FFmpeg.
         try
         {
             Task.Run(() => OverlayFilter.CheckReloadAsync(ffmpeg)).Wait(TimeSpan.FromSeconds(3));
@@ -128,40 +122,50 @@ public partial class MainWindow
         {
             // Every frame, then.
         }
-        return OverlayFilter.ReloadFrames(ffmpeg);
+        _recordingReload = OverlayFilter.ReloadFrames(ffmpeg);
     }
 
-    private void RecordingClockStarted(string overlayFolder) => _recordingOverlayFolder = overlayFolder;
+    /// <summary>How the running recording is to draw the overlay, as it's set now.</summary>
+    private OverlayDrawing DrawRecordingOverlay() =>
+        OverlayFilter.Draw(_settings.Overlay, RecordingOverlayFolder, _recordingReload, PictureHeight());
 
-    /// <summary>The running recording reads its date/time file again, so changes to it show within seconds.</summary>
-    private bool RecordingReadsClock => _recorder != null && _recordingOverlayFolder != null;
-
-    /// <summary>The date and time as set now, with the weather now (or no weather), into the running recording's
-    /// date/time file.</summary>
-    private void UpdateRecordingWeather()
+    /// <summary>A moment after the last change on the Overlay card: the running recording gets it too.</summary>
+    private async Task UpdateRecordingOverlayAsync()
     {
-        if (_recorder == null || _recordingOverlayFolder is not { } folder) return;
-        var timestamp = _settings.Overlay.Timestamp;
-        var content = string.Join("\n", timestamp.FfmpegLines());
-        lock (_weatherFileLock)
+        if (_recorder is not { } recorder || _stopping) return;
+        if (!await UpdateRecordingTextsAsync()) return; // (without the texts' files FFmpeg wouldn't start again)
+        if (ReferenceEquals(recorder, _recorder) && !_stopping) recorder.ChangeOverlay(DrawRecordingOverlay());
+    }
+
+    /// <summary>
+    /// The date and time (with the weather now, or none) and the text as set now, into the running recording's files.
+    /// False when that didn't work.
+    /// </summary>
+    private Task<bool> UpdateRecordingTextsAsync()
+    {
+        if (_recorder == null) return Task.FromResult(true);
+        var (clock, text) = OverlayFilter.Texts(_settings.Overlay);
+        var content = string.Join("\n", clock) + "\0" + string.Join("\n", text);
+        lock (_recordingTextsLock)
         {
-            if (content == _weatherFileWanted && content == _weatherFileWritten) return;
-            _weatherFileWanted = content;
+            if (content == _recordingTextsWanted && content == _recordingTextsWritten) return Task.FromResult(true);
+            _recordingTextsWanted = content;
         }
-        _ = Task.Run(() =>
+        return Task.Run(() =>
         {
-            lock (_weatherFileLock)
+            lock (_recordingTextsLock)
             {
-                var content = _weatherFileWanted;
-                if (content == null || content == _weatherFileWritten) return;
+                if (content != _recordingTextsWanted || content == _recordingTextsWritten) return true; // (a newer one is on its way)
                 try
                 {
-                    OverlayFilter.WriteTimestampFile(folder, content.Split('\n'));
-                    _weatherFileWritten = content;
+                    OverlayFilter.WriteTexts(RecordingOverlayFolder, clock, text);
+                    _recordingTextsWritten = content;
+                    return true;
                 }
                 catch (Exception ex)
                 {
-                    Dispatcher.InvokeAsync(() => AppendLog("Couldn't update the weather in the recording: " + ex.Message));
+                    Dispatcher.InvokeAsync(() => AppendLog("Couldn't update the overlay's text in the recording: " + ex.Message));
+                    return false;
                 }
             }
         });

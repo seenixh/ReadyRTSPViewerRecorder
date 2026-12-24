@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.17.0-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.17.1-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.17.0-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.17.1-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -321,10 +321,8 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
     of published times. A time the sun doesn't reach that day (far north or south) is left out.
   - **Units:** °C or °F; km/h, m/s, mph or knots; mm (snow in cm) or inches; hPa or inHg. They start as
     used where the PC is set up.
-  - In recordings, the weather changes as new weather comes in, and changes to what it shows apply within
-    seconds, without starting recording again. That goes for turning it on while recording too, and for
-    changes to how the date and time read. It costs almost nothing more: the video is already re-encoded for
-    the date and time.
+  - In recordings, the weather changes as new weather comes in. It costs almost nothing more: the video is
+    already re-encoded for the date and time.
   - The line isn't wrapped: with many values chosen, put it below or above the date and time.
   - Weather data by Open-Meteo.com (CC BY 4.0; the free service is for non-commercial use). Place search
     based on GeoNames.
@@ -350,7 +348,14 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
 - **Add it to recordings:** FFmpeg draws it into the video. That means re-encoding instead of copying. In
   **Automatic**, the encoder is the graphics card's (NVIDIA NVENC, Intel Quick Sync or AMD AMF) when one
   works, otherwise x264 on the CPU; it's chosen on the **Performance** card. Files come out at
-  about the camera's own bitrate. Changes take effect the next time you start recording.
+  about the camera's own bitrate.
+- **Changes while recording:** the recording that's running changes too, a few seconds after you change
+  something here: where it is, its size, colors, outline and background, what it says, and turning the date and
+  time or the text on or off. Nothing is missed and no new file is started. Only two changes need a new file,
+  which misses a few seconds: a new font, and adding the overlay to a recording that started without it.
+  They wait until you've left the settings alone for 10 seconds. (With recordings that aren't split into
+  files, those two apply the next time you start recording.) What's already recorded keeps the overlay it was
+  recorded with, as it's part of the picture.
 - **Show it on the live picture:** the preview and the viewer's live view show it where recordings will
   have it, so you can arrange it before recording. Hover over it on the preview to see the frame you can
   drag.
@@ -883,7 +888,7 @@ This needs the .NET 10 SDK. The project uses WPF with the Fluent theme, LibVLCSh
 FFmpeg's segment muxer for recording. The recording logic is in `Services\FfmpegRecorder.cs`.
 
 There are tests (xUnit) for the log's masking of personal details (what must be masked and what must stay),
-the date and time's format, its outline and background, noticing that nothing is being recorded, the names used when the clocks go back,
+the date and time's format, its outline and background, changing it while recording, noticing that nothing is being recorded, the names used when the clocks go back,
 the settings file's copy, the updates' logs, finding and moving cameras (against a pretend camera on this PC),
 and telling a camera that turns from things that move in front of it:
 

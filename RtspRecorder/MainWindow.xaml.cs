@@ -116,6 +116,7 @@ public partial class MainWindow : Window
         {
             _overlaySaveTimer.Stop();
             _settings.Save();
+            _ = UpdateRecordingOverlayAsync();
         };
         OverlayCard.DataContext = _settings.Overlay;
         OverlayEncoderCombo.DataContext = _settings.Overlay;   // in Settings > Performance
@@ -666,17 +667,15 @@ public partial class MainWindow : Window
         _detections.Options = DetectionOptionsNow();
 
         // The date/time and text overlay, drawn by FFmpeg (which means re-encoding the video).
-        string? videoFilter = null;
-        int clockReload = PrepareRecordingClock(ffmpeg);
+        OverlayDrawing? overlay = null;
+        PrepareRecordingOverlay(ffmpeg);
         if (_settings.Overlay.AppliesToRecordings)
         {
             try
             {
-                // FFmpeg reads the date/time file again every few frames: the weather in it changes, and can be
-                // turned on while recording.
-                var overlayFolder = Path.Combine(AppSettings.SettingsFolder, "overlay");
-                videoFilter = OverlayFilter.Build(_settings.Overlay, overlayFolder, clockReload, PictureHeight());
-                if (videoFilter != null && clockReload > 0) RecordingClockStarted(overlayFolder);
+                var (clock, text) = OverlayFilter.Texts(_settings.Overlay);
+                OverlayFilter.WriteTexts(RecordingOverlayFolder, clock, text);
+                overlay = DrawRecordingOverlay();
             }
             catch (Exception ex)
             {
@@ -694,7 +693,7 @@ public partial class MainWindow : Window
             AlignToClock = AlignCheck.IsChecked == true && segmentLength != null,
             IncludeAudio = AudioCheck.IsChecked == true,
             Transport = SelectedTransport,
-            VideoFilter = videoFilter,
+            Overlay = overlay,
             Encoder = _settings.Overlay.Encoder,
         };
 
@@ -1030,7 +1029,7 @@ public partial class MainWindow : Window
         if (_tick % 1800 == 0 && _settings.PruneEnabled) _ = RunPruneAsync(announce: false); // every 30 minutes
         if (_tick % 60 == 0) _ = RunSpaceCheckAsync(announce: false); // every minute
         if (_tick % 10 == 0) WeatherTick();
-        if (ClockFormat.ChangesAtNoon(_settings.Overlay.Timestamp.Parts)) UpdateRecordingWeather(); // (am/pm is written out)
+        if (ClockFormat.ChangesAtNoon(_settings.Overlay.Timestamp.Parts)) _ = UpdateRecordingTextsAsync(); // (am/pm is written out)
 
         if (_previewPlaying && _tick % 2 == 0)
         {
@@ -1429,17 +1428,18 @@ public partial class MainWindow : Window
             if (_recorder != null)
             {
                 var encoded = _recorder.VideoEncoder is { } enc ? $" (encoded with {FfmpegRecorder.DescribeEncoder(enc)})" : "";
-                text += _recordingOptions?.VideoFilter == null
-                    ? " The current recording started without it; it's added the next time you start recording."
-                    : RecordingReadsClock
-                        ? $" The current recording has it{encoded}. Changes to how the date and time read, and the weather (turning it on " +
-                          "too), show in it within seconds; other changes (where it is, the font, colors and background, your text) apply the next " +
-                          "time you start recording."
-                        : $" The current recording has it{encoded}; changes apply the next time you start recording.";
+                bool split = _recordingOptions?.SegmentLength != null;
+                text += _recorder.DrawsOverlay
+                    ? $" The current recording has it{encoded}. Changes show in it within seconds, without interrupting it. " +
+                      (split ? "Only a new font starts a new file, which misses a few seconds."
+                             : "Only a new font applies the next time you start recording.")
+                    : split
+                        ? " The current recording started without it. It gets it in a new file about 10 seconds after your last change."
+                        : " The current recording started without it; it's added the next time you start recording.";
             }
             else
             {
-                text += " Changes apply the next time recording starts.";
+                text += " While recording, changes show in it within seconds.";
             }
         }
         else

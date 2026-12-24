@@ -45,12 +45,12 @@ public sealed record RecordingOptions
     public RtspTransport Transport { get; init; } = RtspTransport.Auto;
 
     /// <summary>
-    /// FFmpeg video filter (the date/time and text overlay). When set, the video is re-encoded to H.264 instead
-    /// of being copied.
+    /// The date/time and text to draw on the video. When set, the video is re-encoded to H.264 instead of being
+    /// copied. It can change while recording: see <see cref="FfmpegRecorder.ChangeOverlay"/>.
     /// </summary>
-    public string? VideoFilter { get; init; }
+    public OverlayDrawing? Overlay { get; init; }
 
-    /// <summary>Which H.264 encoder to use when <see cref="VideoFilter"/> is set.</summary>
+    /// <summary>Which H.264 encoder to use when <see cref="Overlay"/> is set.</summary>
     public OverlayEncoder Encoder { get; init; } = OverlayEncoder.Auto;
 
     public static string Extension(ContainerFormat format) => format switch

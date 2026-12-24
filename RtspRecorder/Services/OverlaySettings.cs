@@ -246,15 +246,15 @@ public abstract class OverlayItem : ObservableSettings
     }
 
     /// <summary>The background as drawtext options (none without one).</summary>
-    public IReadOnlyList<string> FfmpegBackground(double pictureHeight)
+    public IReadOnlyList<(string Name, string Value)> FfmpegBackground(double pictureHeight)
     {
         if (!HasBackground) return [];
         var (x, y) = MarginPixels(pictureHeight);
         return
         [
-            "box=1",
-            $"boxcolor=0x{BackgroundColor.TrimStart('#')}@{(BackgroundOpacity / 100.0).ToString("0.##", CultureInfo.InvariantCulture)}",
-            string.Create(CultureInfo.InvariantCulture, $"boxborderw={y}|{x}"), // (top and bottom | left and right)
+            ("box", "1"),
+            ("boxcolor", $"0x{BackgroundColor.TrimStart('#')}@{(BackgroundOpacity / 100.0).ToString("0.##", CultureInfo.InvariantCulture)}"),
+            ("boxborderw", string.Create(CultureInfo.InvariantCulture, $"{y}|{x}")), // (top and bottom | left and right)
         ];
     }
 

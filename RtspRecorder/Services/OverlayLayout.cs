@@ -200,90 +200,85 @@ public static class OverlayLayout
     public static string Num(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
 }
 
-/// <summary>Builds the FFmpeg filter that draws the overlay onto recordings.</summary>
+/// <summary>How the overlay is drawn onto recordings by FFmpeg.</summary>
 public static class OverlayFilter
 {
     /// <summary>
-    /// Returns the -vf filter for the overlay, or null when there's nothing to draw. The text goes into small files
-    /// in <paramref name="textFolder"/> (FFmpeg reads them when recording starts), which keeps the escaping simple.
+    /// How FFmpeg is to draw the overlay as it's set now. The texts are in small files in <paramref name="textFolder"/>
+    /// (see <see cref="WriteTexts"/>), which keeps the escaping simple and lets them change while recording.
     /// </summary>
-    /// <param name="timestampReload">
-    /// Read the date/time file again every this many frames while recording (0 = never), so the weather in it can
-    /// change: see <see cref="WriteTimestampFile"/>.
-    /// </param>
+    /// <param name="reload">Read the texts' files again every this many frames.</param>
     /// <param name="pictureHeight">
     /// The camera picture's height, which a background's edge around the text goes by (drawtext takes that in whole
     /// pixels only; everything else it works out from the picture itself).
     /// </param>
-    public static string? Build(OverlaySettings settings, string textFolder, int timestampReload = 0, double pictureHeight = 1080)
+    public static OverlayDrawing Draw(OverlaySettings settings, string textFolder, int reload, double pictureHeight = 1080)
     {
-        var shown = settings.ShownItems;
-        if (shown.Count == 0) return null;
-        Directory.CreateDirectory(textFolder);
+        IReadOnlyList<OverlayItem> shown = settings.BurnIntoRecordings ? settings.ShownItems : [];
+        return new([Block("clock", settings.Timestamp, ClockFile(textFolder)), Block("text", settings.Text, TextFile(textFolder))]);
 
-        var filters = new List<string>();
-        foreach (var item in shown)
+        OverlayBlock Block(string name, OverlayItem item, string textFile)
         {
-            string textFile;
-            if (item is TimestampOverlay)
-            {
-                textFile = TimestampFile(textFolder);
-                WriteTimestampFile(textFolder, item.FfmpegLines());
-            }
-            else
-            {
-                textFile = Path.Combine(textFolder, "overlay-text.txt");
-                File.WriteAllText(textFile, string.Join("\n", item.FfmpegLines()), new UTF8Encoding(false));
-            }
-
+            bool isShown = shown.Contains(item);
             var font = FontCatalog.FindFile(item.FontFamily, item.Bold).Path
                        ?? FontCatalog.FindFile("Arial", item.Bold).Path
                        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
             var (x, y) = OverlayLayout.FfmpegPosition(item, shown, pictureHeight);
-
-            var options = new List<string>
+            var options = new List<(string, string)>
             {
-                "fontfile=" + Value(font.Replace('\\', '/')),
-                "textfile=" + Value(textFile.Replace('\\', '/')),
-                "fontsize=" + Value(OverlayLayout.Num(item.Size) + "*h/1080"),
-                "fontcolor=0x" + item.Color.TrimStart('#'),
-                "borderw=" + item.OutlineWidth.ToString(CultureInfo.InvariantCulture),
-                "bordercolor=0x" + item.OutlineColor.TrimStart('#'),
-                "text_align=" + item.Align switch { OverlayAlign.Center => "C", OverlayAlign.Right => "R", _ => "L" },
-                "x=" + Value(x),
-                "y=" + Value(y),
+                ("fontfile", font.Replace('\\', '/')),
+                ("textfile", textFile.Replace('\\', '/')),
+                ("fontsize", OverlayLayout.Num(item.Size) + "*h/1080"),
+                ("fontcolor", "0x" + item.Color.TrimStart('#')),
+                ("borderw", item.OutlineWidth.ToString(CultureInfo.InvariantCulture)),
+                ("bordercolor", "0x" + item.OutlineColor.TrimStart('#')),
+                ("text_align", item.Align switch { OverlayAlign.Center => "C", OverlayAlign.Right => "R", _ => "L" }),
+                ("x", x),
+                ("y", y),
             };
-            options.AddRange(item.FfmpegBackground(pictureHeight));
-            if (item is TimestampOverlay && timestampReload > 0)
-                options.Add("reload=" + timestampReload.ToString(CultureInfo.InvariantCulture));
-            filters.Add("drawtext=" + string.Join(":", options));
+            var background = isShown ? item.FfmpegBackground(pictureHeight) : [];
+            options.AddRange(background.Count > 0 ? background : [("box", "0")]);
+            options.Add(("reload", Math.Max(1, reload).ToString(CultureInfo.InvariantCulture)));
+            return new(name, isShown, options);
         }
-        return string.Join(",", filters);
     }
 
-    /// <summary>The date/time file in <paramref name="textFolder"/> (the weather is in it too).</summary>
-    public static string TimestampFile(string textFolder) => Path.Combine(textFolder, "overlay-datetime.txt");
+    private static string ClockFile(string textFolder) => Path.Combine(textFolder, "overlay-datetime.txt");
+    private static string TextFile(string textFolder) => Path.Combine(textFolder, "overlay-text.txt");
 
-    /// <summary>The date/time file's size: always the same (see <see cref="WriteTimestampFile"/>).</summary>
-    private const int TimestampFileBytes = 4096;
+    /// <summary>The files' size: always the same (see <see cref="WriteFile"/>).</summary>
+    private const int TextFileBytes = 8192;
 
     private static readonly object WriteLock = new();
 
+    /// <summary>The lines recordings are to show now: of the date and time (with the weather), and of the text.</summary>
+    public static (IReadOnlyList<string> Clock, IReadOnlyList<string> Text) Texts(OverlaySettings settings)
+    {
+        IReadOnlyList<string> Lines(OverlayItem item) => settings.BurnIntoRecordings && item.IsShown ? item.FfmpegLines() : [];
+        return (Lines(settings.Timestamp), Lines(settings.Text));
+    }
+
+    /// <summary>Writes the texts' files, also while recording: FFmpeg reads them again every few frames.</summary>
+    public static void WriteTexts(string textFolder, IReadOnlyList<string> clock, IReadOnlyList<string> text)
+    {
+        Directory.CreateDirectory(textFolder);
+        WriteFile(ClockFile(textFolder), clock);
+        WriteFile(TextFile(textFolder), text);
+    }
+
     /// <summary>
-    /// Writes the date/time file, also while recording (new weather): FFmpeg then reads it again every few frames.
     /// FFmpeg looks up the file's size and then reads that much, and stops with an error (ending the recording) if
     /// the file was replaced or changed size in between. So it's written over in place and always has the same size,
     /// filled up with an empty metadata lookup, which shows nothing. The worst a read in the middle of a write can
     /// do is show mixed text until the next read, a couple of seconds later.
     /// </summary>
-    public static void WriteTimestampFile(string textFolder, IReadOnlyList<string> lines)
+    private static void WriteFile(string path, IReadOnlyList<string> lines)
     {
         var utf8 = new UTF8Encoding(false);
         var text = string.Join("\n", lines);
-        int free = TimestampFileBytes - utf8.GetByteCount(text) - "%{metadata:}".Length;
-        if (free < 1) throw new InvalidOperationException("The date, time and weather are too long to show.");
+        int free = TextFileBytes - utf8.GetByteCount(text) - "%{metadata:}".Length;
+        if (free < 1) throw new InvalidOperationException("The text is too long to show.");
         var bytes = utf8.GetBytes(text + "%{metadata:" + new string('_', free) + "}");
-        var path = TimestampFile(textFolder);
         lock (WriteLock)
         {
             for (int attempt = 1; ; attempt++)
@@ -335,15 +330,5 @@ public static class OverlayFilter
             // Couldn't tell: every frame
         }
         lock (ReloadTakesFrames) ReloadTakesFrames[ffmpeg] = frames;
-    }
-
-    /// <summary>
-    /// Escapes an option value twice: for the option parser (\ ' :) and then, by quoting, for the filter-graph
-    /// parser (, ; [ ]). A quote inside the value ends the quoted part, adds an escaped quote and reopens it.
-    /// </summary>
-    private static string Value(string value)
-    {
-        var escaped = value.Replace("\\", "\\\\").Replace("'", "\\'").Replace(":", "\\:");
-        return "'" + escaped.Replace("'", "'\\''") + "'";
     }
 }

@@ -17,7 +17,7 @@ public enum RecorderState
 /// <summary>
 /// Records a stream to disk with FFmpeg's segment muxer. The video is stream-copied (no re-encoding), so CPU use
 /// is minimal and the files are a bit-exact copy of what the camera sends, unless a date/time or text overlay
-/// is drawn on it (<see cref="RecordingOptions.VideoFilter"/>), which needs re-encoding: a graphics card's
+/// is drawn on it (<see cref="RecordingOptions.Overlay"/>), which needs re-encoding: a graphics card's
 /// encoder when one works, x264 otherwise. New files start at the requested interval on the next keyframe,
 /// with no gap between files. If the connection drops, FFmpeg is restarted automatically with a back-off
 /// until <see cref="StopAsync"/> is called.
@@ -88,6 +88,7 @@ public sealed partial class FfmpegRecorder : IDisposable
             Directory.CreateDirectory(options.OutputFolder);
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
+            _wantedOverlay = _startOverlay = options.Overlay;
             _runTask = Task.Run(() => RunAsync(options, token));
         }
     }
@@ -147,7 +148,7 @@ public sealed partial class FfmpegRecorder : IDisposable
             args.Add("-an");
         }
 
-        if (o.VideoFilter is { } filter)
+        if (o.Overlay?.Filter is { } filter)
         {
             // Drawing on the picture means re-encoding it. Quick Sync wants its own pixel format.
             var enc = encoder ?? SoftwareEncoder;
@@ -314,25 +315,28 @@ public sealed partial class FfmpegRecorder : IDisposable
         try
         {
             string? encoder = null;
-            if (options.VideoFilter != null)
-            {
-                SetState(RecorderState.Connecting);
-                encoder = await ChooseEncoderAsync(options.Encoder, ct).ConfigureAwait(false);
-                VideoEncoder = encoder;
-                Log($"Date/time or text overlay is on, so the video is re-encoded using {DescribeEncoder(encoder)}.");
-            }
-
             while (!ct.IsCancellationRequested)
             {
+                // The overlay as it's set now (it may have changed since the last run); without one the video is copied.
+                var overlay = _startOverlay is { ShowsAnything: true } drawing ? drawing : null;
+                if (overlay != null && encoder == null)
+                {
+                    SetState(RecorderState.Connecting);
+                    encoder = await ChooseEncoderAsync(options.Encoder, ct).ConfigureAwait(false);
+                    Log($"Date/time or text overlay is on, so the video is re-encoded using {DescribeEncoder(encoder)}.");
+                }
+                VideoEncoder = overlay != null ? encoder : null;
+
                 SetState(failures == 0 ? RecorderState.Connecting : RecorderState.Reconnecting);
                 var started = DateTime.UtcNow;
                 _serverRejectedTcp = false;
                 _runHadKnownError = false;
                 _encoderFailed = false;
                 _namesChange = false;
-                int exitCode = await RunFfmpegOnceAsync(options, useTcp, encoder, ct).ConfigureAwait(false);
+                _overlayRestart = false;
+                int exitCode = await RunFfmpegOnceAsync(options with { Overlay = overlay }, useTcp, encoder, ct).ConfigureAwait(false);
                 if (ct.IsCancellationRequested) break;
-                if (_namesChange) continue; // (straight away: nothing went wrong)
+                if (_namesChange || _overlayRestart) continue; // (straight away: nothing went wrong)
 
                 if (_serverRejectedTcp && useTcp && options.Transport == RtspTransport.Auto)
                 {
@@ -398,7 +402,9 @@ public sealed partial class FfmpegRecorder : IDisposable
             ? options with { FilePrefix = RecordingOptions.SanitizePrefix(options.FilePrefix) + RepeatSuffix }
             : options;
         foreach (var arg in BuildArguments(named, useTcp, encoder)) psi.ArgumentList.Add(arg);
-        _currentEncoder = encoder;
+        _currentEncoder = options.Overlay != null ? encoder : null;
+        _drawsOverlay = options.Overlay != null;
+        _fileOpened = _filtersRebuilt = false;
 
         Log("Starting: ffmpeg " + RtspUrl.Mask(string.Join(' ', psi.ArgumentList.Select(QuoteForDisplay))));
 
@@ -424,6 +430,7 @@ public sealed partial class FfmpegRecorder : IDisposable
         using var ended = new CancellationTokenSource();
         // (One continuous file gets no new names, so nothing can be overwritten and it isn't split.)
         var names = options.SegmentLength != null ? StopWhenNamesChangeAsync(process, again, ended.Token) : Task.CompletedTask;
+        var overlay = KeepOverlayAsync(process, options.Overlay, options, ended.Token);
         using (ct.Register(() =>
                {
                    SetState(RecorderState.Stopping);
@@ -434,6 +441,7 @@ public sealed partial class FfmpegRecorder : IDisposable
         }
         ended.Cancel();
         await names.ConfigureAwait(false);
+        await overlay.ConfigureAwait(false);
 
         CompleteCurrentSegment();
         int exitCode = process.ExitCode;
@@ -468,8 +476,7 @@ public sealed partial class FfmpegRecorder : IDisposable
         {
             if (process.HasExited) return;
             // 'q' on stdin makes FFmpeg flush and close the current file properly.
-            process.StandardInput.Write('q');
-            process.StandardInput.Flush();
+            Type(process, "q");
         }
         catch
         {
@@ -496,6 +503,7 @@ public sealed partial class FfmpegRecorder : IDisposable
 
     private void OnStderrLine(string line)
     {
+        if (OnCommandLine(line)) return;
         var masked = RtspUrl.Mask(line);
 
         var match = OpeningRegex().Match(line);
@@ -508,6 +516,8 @@ public sealed partial class FfmpegRecorder : IDisposable
             LastCause = null;
             SetState(RecorderState.Recording);
             SegmentStarted?.Invoke(path);
+            _fileOpened = true;
+            _overlaySignal.Release(); // (the overlay may have changed since FFmpeg was started)
         }
         else if (_currentEncoder is { } enc && enc != SoftwareEncoder && EncoderErrorRegex().IsMatch(line))
         {

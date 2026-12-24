@@ -16,6 +16,7 @@
     <Compile Include="..\RtspRecorder\Services\ClockFormat.cs" Link="ClockFormat.cs" />
     <!-- The overlay's settings (the weather and the sun are part of them) -->
     <Compile Include="..\RtspRecorder\Services\OverlaySettings.cs" Link="OverlaySettings.cs" />
+    <Compile Include="..\RtspRecorder\Services\OverlayDrawing.cs" Link="OverlayDrawing.cs" />
     <Compile Include="..\RtspRecorder\Services\Weather.cs" Link="Weather.cs" />
     <Compile Include="..\RtspRecorder\Services\Sun.cs" Link="Sun.cs" />
     <!-- Keeping recordings and settings safe -->

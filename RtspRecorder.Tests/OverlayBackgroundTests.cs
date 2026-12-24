@@ -60,7 +60,7 @@ public class OverlayBackgroundTests
             // (a comma instead of a point would end the option early)
             System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
             var text = new TextOverlay { Background = true, BackgroundColor = "#102030", BackgroundOpacity = percent };
-            Assert.Equal(["box=1", $"boxcolor=0x102030@{expected}", "boxborderw=4|8"], text.FfmpegBackground(1080));
+            Assert.Equal([("box", "1"), ("boxcolor", $"0x102030@{expected}"), ("boxborderw", "4|8")], text.FfmpegBackground(1080));
         }
         finally
         {
@@ -87,7 +87,7 @@ public class OverlayBackgroundTests
     {
         var text = new TextOverlay { Background = true, OutlineWidth = outline, BackgroundTopBottom = topBottom, BackgroundSides = sides };
         Assert.Equal((x, y), text.MarginPixels(height));
-        Assert.Equal($"boxborderw={y}|{x}", text.FfmpegBackground(height)[^1]);
+        Assert.Equal(("boxborderw", $"{y}|{x}"), text.FfmpegBackground(height)[^1]);
         Assert.Equal(topBottom + outline, text.BackgroundReach);
     }
 
