@@ -1,5 +1,6 @@
 using System.Windows;
 using RtspRecorder.Services;
+using RtspRecorder.Services.Mqtt;
 
 namespace RtspRecorder;
 
@@ -36,10 +37,12 @@ public partial class MainWindow
         if (atEnd) LogBox.ScrollToEnd();
     }
 
-    /// <summary>The camera's name and the weather's place are masked wherever they come up in the log.</summary>
+    /// <summary>The camera's name, the weather's place, and the MQTT broker and the sign-in to it are masked wherever they come up in the log.</summary>
     private void MaskPrivateNames()
     {
         LogPrivacy.AddPrivateHost(RtspUrl.Normalize(UrlBox.Text), LogPrivacy.CameraMark);
+        LogPrivacy.AddPrivateHost(_settings.Mqtt.Host);
+        LogPrivacy.AddPrivateWord(_settings.Mqtt.User, LogPrivacy.LoginMark);
         var place = _settings.Overlay.Timestamp.Weather.PlaceName;
         if (!string.IsNullOrWhiteSpace(place))
         {
@@ -102,10 +105,25 @@ public partial class MainWindow
             lines.Add(weather.Enabled
                 ? $"Weather: on, {weather.Side}; place {(weather.HasPlace ? "chosen" : "not chosen")}; weather values {OnOff(weather.ShowsWeather)}, " +
                   $"sun times {OnOff(weather.ShowsSun)}; units {weather.TemperatureUnit}, {weather.WindSpeedUnit}, {weather.PrecipitationUnit}, " +
-                  $"{weather.PressureUnit}" +
+                  $"{weather.PressureUnit}; decimals: temperature {OnOff(weather.ShowDecimals)}, humidity {OnOff(weather.ShowHumidityDecimals)}; " +
+                  $"own text before them: {(weather.TemperatureText.Trim().Length + weather.HumidityText.Trim().Length > 0 ? "yes" : "no")}" +
                   (WeatherService.Latest is { } reading ? $"; last update {reading.FetchedUtc.ToLocalTime():yyyy-MM-dd HH:mm}" : "") +
                   (_weather.LastError is { } error ? $"; last error: {error}" : "")
                 : "Weather: off");
+            if (weather.UsesOwnSensor)
+            {
+                string Port() => s.Mqtt.Port is MqttServer.DefaultPort or MqttServer.DefaultTlsPort ? s.Mqtt.Port.ToString() : "another one";
+                string Sensor(MqttSensor sensor, string topic, string field) =>
+                    $"{sensor.State}; topic {(topic.Length > 0 ? "set" : "not set")}; value's name {(field.Length > 0 ? "set" : "not set")}";
+                string Reading(SensorKind kind) => MqttSensor.Latest(kind) is { } last
+                    ? $"; last reading {last.ReceivedUtc.ToLocalTime():yyyy-MM-dd HH:mm}{(last.Kept ? " (kept by the broker)" : "")}" : "; no reading yet";
+                lines.Add($"Your own sensors (MQTT): port {Port()}{(s.Mqtt.Tls ? ", TLS" : "")}; signs in with a user name: " +
+                          $"{(s.Mqtt.User.Length > 0 ? "yes" : "no")}; Open-Meteo when they're quiet: {OnOff(weather.OnlineWhenSensorQuiet)}");
+                if (weather.OwnTemperature)
+                    lines.Add($"  Temperature: {Sensor(_temperatureSensor, s.Mqtt.Topic, s.Mqtt.Field)}; sends {s.Mqtt.Unit}{Reading(SensorKind.Temperature)}");
+                if (weather.OwnHumidity)
+                    lines.Add($"  Humidity: {Sensor(_humiditySensor, s.Mqtt.HumidityTopic, s.Mqtt.HumidityField)}{Reading(SensorKind.Humidity)}");
+            }
             lines.Add($"Detection: {OnOff(s.Detection.Enabled)}, on the {(s.Detection.UseGraphicsCard ? "graphics card if possible" : "CPU")}; " +
                       $"people {OnOff(s.Detection.People)}, vehicles {OnOff(s.Detection.Vehicles)}, animals {OnOff(s.Detection.Animals)}");
             lines.Add($"Alerts: Windows {OnOff(s.Alerts.Windows)}, phone {OnOff(s.Alerts.Phone)}");

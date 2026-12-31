@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RtspRecorder.Services.Mqtt;
 using RtspRecorder.Services.Web;
 
 namespace RtspRecorder.Services;
@@ -146,6 +147,9 @@ public sealed class AppSettings
     /// <summary>The camera picture's height the last time it played (0 = never); the overlay's background goes by it.</summary>
     public int PictureHeight { get; set; }
 
+    // --- Your own temperature sensor, for the weather on the overlay ---
+    public MqttSettings Mqtt { get; set; } = new();
+
     // --- Finding people and vehicles ---
     public DetectionSettings Detection { get; set; } = new();
 
@@ -221,6 +225,7 @@ public sealed class AppSettings
             settings.Transport = RtspTransport.Udp;
         settings.UseTcp = null;
         settings.Overlay ??= new OverlaySettings();
+        settings.Mqtt ??= new MqttSettings();
         settings.Detection ??= new DetectionSettings();
         settings.Detection.IgnoreAreas ??= [];
         settings.Alerts ??= new AlertSettings();

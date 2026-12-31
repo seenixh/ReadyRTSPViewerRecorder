@@ -19,6 +19,11 @@
     <Compile Include="..\RtspRecorder\Services\OverlayDrawing.cs" Link="OverlayDrawing.cs" />
     <Compile Include="..\RtspRecorder\Services\Weather.cs" Link="Weather.cs" />
     <Compile Include="..\RtspRecorder\Services\Sun.cs" Link="Sun.cs" />
+    <!-- The temperature from your own sensor (MQTT) -->
+    <Compile Include="..\RtspRecorder\Services\Mqtt\MqttClient.cs" Link="Mqtt\MqttClient.cs" />
+    <Compile Include="..\RtspRecorder\Services\Mqtt\SensorMessage.cs" Link="Mqtt\SensorMessage.cs" />
+    <Compile Include="..\RtspRecorder\Services\Mqtt\SensorFinder.cs" Link="Mqtt\SensorFinder.cs" />
+    <Compile Include="..\RtspRecorder\Services\Mqtt\MqttSensor.cs" Link="Mqtt\MqttSensor.cs" />
     <!-- Keeping recordings and settings safe -->
     <Compile Include="..\RtspRecorder\Services\ClockChange.cs" Link="ClockChange.cs" />
     <Compile Include="..\RtspRecorder\Services\RecordingWatch.cs" Link="RecordingWatch.cs" />

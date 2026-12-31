@@ -39,15 +39,24 @@ public partial class MainWindow
     {
         var overlay = _settings.Overlay;
         var weather = overlay.Timestamp.Weather;
-        MaskPrivateNames(); // (a new place is masked in the log)
+        MaskPrivateNames(); // (a new place, or broker, is masked in the log)
         bool on = overlay.Timestamp.Enabled && weather.IsOn && (overlay.BurnIntoRecordings || overlay.ShowOnLive);
-        bool fetch = on && weather.NeedsWeather; // (the sun needs no internet)
-        _weather.SetPlace(fetch ? weather.Latitude : null, fetch ? weather.Longitude : null);
+        SetSensors(on);
         if (on && !_weatherOn && FfmpegLocator.Find(_settings.FfmpegPath ?? "") is { } ffmpeg)
             _ = OverlayFilter.CheckReloadAsync(ffmpeg); // how often a recording can read the weather again
         _weatherOn = on;
+        SetWeatherPlace();
         UpdateWeatherStatus();
         _ = UpdateRecordingTextsAsync();
+    }
+
+    /// <summary>The place to get the weather for: only while something shown comes from Open-Meteo (the sun, and your
+    /// own sensors' values, need no internet).</summary>
+    private void SetWeatherPlace()
+    {
+        var weather = _settings.Overlay.Timestamp.Weather;
+        bool fetch = _weatherOn && weather.NeedsWeather;
+        _weather.SetPlace(fetch ? weather.Latitude : null, fetch ? weather.Longitude : null);
     }
 
     private void OnWeatherUpdated()
@@ -63,7 +72,7 @@ public partial class MainWindow
         var weather = timestamp.Weather;
         string text;
         if (!weather.Enabled) text = "";
-        else if (!weather.HasPlace) text = "Find your place above to get its weather.";
+        else if (!weather.HasPlace && !weather.ShowsOwnTemperature && !weather.ShowsOwnHumidity) text = "Find your place above to get its weather.";
         else if (!weather.ShowsAnything) text = "Choose what to show above.";
         else if (!timestamp.Enabled) text = "Turn on the date and time above: the weather is shown with it.";
         else if (!_settings.Overlay.BurnIntoRecordings && !_settings.Overlay.ShowOnLive)
@@ -95,6 +104,8 @@ public partial class MainWindow
             {
                 text += ".";
             }
+            if (!weather.HasPlace && weather.NeedsPlace)
+                text += $"{(text.Length > 0 ? " " : "")}For the rest of what's chosen, find your place above.";
         }
         WeatherStatusText.Text = text;
         WeatherStatusText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -104,6 +115,8 @@ public partial class MainWindow
     private void WeatherTick()
     {
         if (!_settings.Overlay.Timestamp.Weather.Enabled) return;
+        SetWeatherPlace(); // (a sensor may have gone quiet)
+        UpdateSensorStatus();
         UpdateWeatherStatus();
         _ = UpdateRecordingTextsAsync();
     }

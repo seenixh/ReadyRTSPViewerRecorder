@@ -650,7 +650,7 @@
                                                         <CheckBox Content="Feels like" IsChecked="{Binding Timestamp.Weather.ShowFeelsLike}"
                                                                   ToolTip="How warm or cold it feels, with the wind and humidity: Feels like 36°F" />
                                                         <CheckBox Content="Humidity" IsChecked="{Binding Timestamp.Weather.ShowHumidity}"
-                                                                  ToolTip="Relative humidity: Humidity 87%" />
+                                                                  ToolTip="Relative humidity, shown right after the temperature: 87%" />
                                                         <CheckBox Content="Wind speed" IsChecked="{Binding Timestamp.Weather.ShowWindSpeed}"
                                                                   ToolTip="Wind 12 mph" />
                                                         <CheckBox Content="Wind direction" IsChecked="{Binding Timestamp.Weather.ShowWindDirection}"
@@ -674,6 +674,132 @@
                                                         <CheckBox Content="Day or night" IsChecked="{Binding Timestamp.Weather.ShowDayNight}"
                                                                   ToolTip="Day between sunrise and sunset, Night otherwise" />
                                                     </UniformGrid>
+
+                                                    <!-- The humidity is always shown right after the temperature -->
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="10" />
+                                                            <ColumnDefinition Width="*" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,4" Text="Text before temperature" />
+                                                        <TextBox x:Name="TemperatureTextBox" Grid.Row="1" MaxLength="60" Text="{Binding Timestamp.Weather.TemperatureText, UpdateSourceTrigger=PropertyChanged}"
+                                                                 ToolTip="Your own words before the temperature: with Outside here, it's Outside 41°F. Empty for just the temperature." />
+                                                        <CheckBox Grid.Row="2" Margin="0,2,0,0" Content="Decimal (41.2°)" IsChecked="{Binding Timestamp.Weather.ShowDecimals}"
+                                                                  ToolTip="The temperature as 41.2° instead of 41° (Feels like too)" />
+                                                        <TextBlock Grid.Column="2" Style="{StaticResource TopLabel}" Margin="2,12,0,4" Text="Text before humidity" />
+                                                        <TextBox x:Name="HumidityTextBox" Grid.Row="1" Grid.Column="2" MaxLength="60" Text="{Binding Timestamp.Weather.HumidityText, UpdateSourceTrigger=PropertyChanged}"
+                                                                 ToolTip="Your own words before the humidity: with Humidity here, it's Humidity 60%. Empty for just the humidity." />
+                                                        <CheckBox Grid.Row="2" Grid.Column="2" Margin="0,2,0,0" Content="Decimal (60.4%)" IsChecked="{Binding Timestamp.Weather.ShowHumidityDecimals}"
+                                                                  ToolTip="The humidity from your own sensor as 60.4% instead of 60% (Open-Meteo's only comes in whole numbers)" />
+                                                    </Grid>
+
+                                                    <!-- The temperature and the humidity from your own sensors instead, over MQTT (see MainWindow.Sensor.cs) -->
+                                                    <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,2" Text="From my own sensors (MQTT, such as Home Assistant's)" />
+                                                    <UniformGrid Columns="2">
+                                                        <CheckBox x:Name="OwnTemperatureCheck" Margin="0,2,6,0" Content="My temperature" IsChecked="{Binding Timestamp.Weather.OwnTemperature}"
+                                                                  Click="OwnTemperature_Click"
+                                                                  ToolTip="Take the temperature from a sensor of your own that's on an MQTT broker, such as the one Home Assistant uses" />
+                                                        <CheckBox x:Name="OwnHumidityCheck" Margin="0,2,6,0" Content="My humidity" IsChecked="{Binding Timestamp.Weather.OwnHumidity}"
+                                                                  Click="OwnHumidity_Click"
+                                                                  ToolTip="Take the humidity from a sensor of your own that's on an MQTT broker, such as the one Home Assistant uses" />
+                                                    </UniformGrid>
+                                                    <StackPanel x:Name="SensorPanel" Visibility="{Binding Timestamp.Weather.UsesOwnSensor, Converter={StaticResource BoolToVisibility}}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="10" />
+                                                                <ColumnDefinition Width="84" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Grid.RowDefinitions>
+                                                                <RowDefinition Height="Auto" />
+                                                                <RowDefinition Height="Auto" />
+                                                            </Grid.RowDefinitions>
+                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Broker's address" />
+                                                            <TextBox x:Name="MqttHostBox" Grid.Row="1" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                     ToolTip="The MQTT broker's name or IP address. With Home Assistant's Mosquitto broker, it's Home Assistant's own address, e.g. homeassistant.local" />
+                                                            <TextBlock Grid.Column="2" Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Port" />
+                                                            <TextBox x:Name="MqttPortBox" Grid.Row="1" Grid.Column="2" GotFocus="MqttPortBox_GotFocus" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                     ToolTip="MQTT's own port: usually 1883, or 8883 for a secure connection (Home Assistant's 8123 is its web page). Left empty, it stays as it was." />
+                                                        </Grid>
+                                                        <TextBlock x:Name="MqttPortHint" Style="{StaticResource Hint}" Visibility="Collapsed" />
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="10" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Grid.RowDefinitions>
+                                                                <RowDefinition Height="Auto" />
+                                                                <RowDefinition Height="Auto" />
+                                                            </Grid.RowDefinitions>
+                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="User name" />
+                                                            <TextBox x:Name="MqttUserBox" Grid.Row="1" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                     ToolTip="The user name for the broker (empty if it needs none)" />
+                                                            <TextBlock Grid.Column="2" Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Password" />
+                                                            <PasswordBox x:Name="MqttPasswordBox" Grid.Row="1" Grid.Column="2" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                         ToolTip="The password for the broker (stored encrypted for your Windows account)" />
+                                                        </Grid>
+                                                        <CheckBox x:Name="MqttTlsCheck" Margin="0,6,0,0" Checked="MqttTls_Changed" Unchecked="MqttTls_Changed"
+                                                                  ToolTip="Only if your broker is set up for it. Without it, the sign-in goes over your home network unencrypted, as is usual for MQTT.">
+                                                            <TextBlock TextWrapping="Wrap" Text="Secure connection (TLS)" />
+                                                        </CheckBox>
+                                                        <Button x:Name="SensorFindButton" Margin="0,8,0,0" Content="Find my sensors" Click="SensorFind_Click"
+                                                                ToolTip="Look on the broker for temperatures and humidities to choose from" />
+                                                        <TextBlock x:Name="SensorSearchHint" Style="{StaticResource Hint}" Visibility="Collapsed" />
+
+                                                        <StackPanel Visibility="{Binding Timestamp.Weather.OwnTemperature, Converter={StaticResource BoolToVisibility}}">
+                                                            <ComboBox x:Name="SensorsCombo" Margin="0,8,0,0" HorizontalAlignment="Stretch" Visibility="Collapsed"
+                                                                      SelectionChanged="SensorsCombo_SelectionChanged" ToolTip="The temperatures found, with what they say now: choose yours" />
+                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Temperature's topic" />
+                                                            <TextBox x:Name="MqttTopicBox" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                     ToolTip="The topic the sensor sends to, e.g. zigbee2mqtt/Outdoor (filled in when you choose a sensor above)" />
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="10" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Grid.RowDefinitions>
+                                                                    <RowDefinition Height="Auto" />
+                                                                    <RowDefinition Height="Auto" />
+                                                                </Grid.RowDefinitions>
+                                                                <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Value's name (if any)" />
+                                                                <TextBox x:Name="MqttFieldBox" Grid.Row="1" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                         ToolTip="When a message has several values, the temperature's name in it, e.g. temperature (or outside.temperature for one inside another). Empty when the message is just the number." />
+                                                                <TextBlock Grid.Column="2" Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="The sensor sends" />
+                                                                <ComboBox x:Name="MqttUnitCombo" Grid.Row="1" Grid.Column="2" HorizontalAlignment="Stretch" SelectionChanged="MqttUnit_SelectionChanged"
+                                                                          ToolTip="The unit the sensor sends. The unit shown on the video is chosen under Units, below.">
+                                                                    <ComboBoxItem Content="°C" />
+                                                                    <ComboBoxItem Content="°F" />
+                                                                </ComboBox>
+                                                            </Grid>
+                                                            <TextBlock x:Name="SensorStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Visibility="Collapsed" />
+                                                        </StackPanel>
+
+                                                        <StackPanel Visibility="{Binding Timestamp.Weather.OwnHumidity, Converter={StaticResource BoolToVisibility}}">
+                                                            <ComboBox x:Name="HumiditiesCombo" Margin="0,12,0,0" HorizontalAlignment="Stretch" Visibility="Collapsed"
+                                                                      SelectionChanged="HumiditiesCombo_SelectionChanged" ToolTip="The humidities found, with what they say now: choose yours" />
+                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Humidity's topic" />
+                                                            <TextBox x:Name="HumidityTopicBox" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                     ToolTip="The topic the humidity is sent to: the temperature's own topic when one message has both" />
+                                                            <TextBlock Style="{StaticResource TopLabel}" Margin="2,10,0,4" Text="Value's name (if any)" />
+                                                            <TextBox x:Name="HumidityFieldBox" LostFocus="SensorText_LostFocus" KeyDown="SensorText_KeyDown"
+                                                                     ToolTip="When a message has several values, the humidity's name in it, e.g. humidity (or outside.humidity for one inside another). Empty when the message is just the number." />
+                                                            <TextBlock x:Name="HumidityStatusText" Style="{StaticResource Hint}" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" Visibility="Collapsed" />
+                                                        </StackPanel>
+
+                                                        <CheckBox Margin="0,10,0,0" IsChecked="{Binding Timestamp.Weather.OnlineWhenSensorQuiet}">
+                                                            <TextBlock TextWrapping="Wrap" Text="Use Open-Meteo's when a sensor sends nothing for over an hour" />
+                                                        </CheckBox>
+                                                    </StackPanel>
 
                                                     <!-- Worked out on this PC from the place (Services/Sun.cs): no internet needed -->
                                                     <TextBlock Style="{StaticResource TopLabel}" Margin="2,12,0,2" Text="Sun (worked out from the place)" />

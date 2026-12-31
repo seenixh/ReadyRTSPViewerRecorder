@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using RtspRecorder.Services.Mqtt;
 
 namespace RtspRecorder.Services;
 
@@ -44,6 +45,7 @@ public enum PressureUnit
 /// <summary>
 /// The current weather from Open-Meteo, shown with the date and time on the video (in the same font, size and colours).
 /// Every value Open-Meteo gives for the current weather can be shown; temperature and conditions are on at first.
+/// The temperature and the humidity can come from your own sensors instead (see <see cref="MqttSensor"/>).
 /// </summary>
 public sealed class WeatherOptions : ObservableSettings
 {
@@ -68,6 +70,14 @@ public sealed class WeatherOptions : ObservableSettings
     private bool _showPressure;
     private bool _showSurfacePressure;
     private bool _showDayNight;
+
+    private bool _showDecimals;
+    private bool _showHumidityDecimals;
+    private string _temperatureText = "";
+    private string _humidityText = "";
+    private bool _ownTemperature;
+    private bool _ownHumidity;
+    private bool _onlineWhenSensorQuiet = true;
 
     // The sun, worked out here from the place (see Sun)
     private bool _showSunPhase;
@@ -141,6 +151,49 @@ public sealed class WeatherOptions : ObservableSettings
     public bool ShowSurfacePressure { get => _showSurfacePressure; set => Set(ref _showSurfacePressure, value); }
     public bool ShowDayNight { get => _showDayNight; set => Set(ref _showDayNight, value); }
 
+    /// <summary>The temperature is your own sensor's (over MQTT; see MqttSettings for where it is), not Open-Meteo's.</summary>
+    public bool OwnTemperature
+    {
+        get => _ownTemperature;
+        set { if (Set(ref _ownTemperature, value)) OnPropertyChanged(nameof(UsesOwnSensor)); }
+    }
+
+    /// <summary>The humidity is your own sensor's too.</summary>
+    public bool OwnHumidity
+    {
+        get => _ownHumidity;
+        set { if (Set(ref _ownHumidity, value)) OnPropertyChanged(nameof(UsesOwnSensor)); }
+    }
+
+    [JsonIgnore] public bool UsesOwnSensor => OwnTemperature || OwnHumidity;
+
+    /// <summary>Temperatures with a decimal, 41.2°F instead of 41°F (Feels like too).</summary>
+    public bool ShowDecimals { get => _showDecimals; set => Set(ref _showDecimals, value); }
+
+    /// <summary>The humidity with a decimal, 60.4% instead of 60% (your own sensor's: Open-Meteo only has whole ones).</summary>
+    public bool ShowHumidityDecimals { get => _showHumidityDecimals; set => Set(ref _showHumidityDecimals, value); }
+
+    /// <summary>Your own words before the temperature, e.g. Outside: "Outside 41°F". Empty for just the temperature.</summary>
+    public string TemperatureText { get => _temperatureText; set => Set(ref _temperatureText, ShortLine(value)); }
+
+    /// <summary>Your own words before the humidity.</summary>
+    public string HumidityText { get => _humidityText; set => Set(ref _humidityText, ShortLine(value)); }
+
+    /// <summary>The longest text before a value (the settings' boxes take no more either).</summary>
+    public const int LongestText = 60;
+
+    private static string ShortLine(string? text)
+    {
+        text = (text ?? "").Replace("\r", " ").Replace("\n", " ");
+        return text.Length > LongestText ? text[..LongestText] : text;
+    }
+
+    /// <summary>
+    /// Without a recent reading from your own sensor, Open-Meteo's value is shown (when a place is chosen);
+    /// off, there's none then.
+    /// </summary>
+    public bool OnlineWhenSensorQuiet { get => _onlineWhenSensorQuiet; set => Set(ref _onlineWhenSensorQuiet, value); }
+
     /// <summary>The part of the day it is now: Night, Astronomical dawn, ..., Day, Civil twilight, ...</summary>
     public bool ShowSunPhase { get => _showSunPhase; set => Set(ref _showSunPhase, value); }
     // When each part of today starts
@@ -190,10 +243,13 @@ public sealed class WeatherOptions : ObservableSettings
     [JsonIgnore] public bool HasPlace => Latitude != null && Longitude != null;
     [JsonIgnore] public string PlaceText => HasPlace && PlaceName.Length > 0 ? PlaceName : HasPlace ? "the chosen place" : "";
 
-    /// <summary>Something chosen that comes from Open-Meteo.</summary>
+    /// <summary>Something chosen about the weather.</summary>
+    [JsonIgnore] public bool ShowsWeather => ShowTemperature || ShowHumidity || ShowsOtherWeather;
+
+    /// <summary>Something chosen that only Open-Meteo has (so not the temperature or the humidity).</summary>
     [JsonIgnore]
-    public bool ShowsWeather =>
-        ShowTemperature || ShowConditions || ShowFeelsLike || ShowHumidity || ShowWindSpeed || ShowWindDirection ||
+    public bool ShowsOtherWeather =>
+        ShowConditions || ShowFeelsLike || ShowWindSpeed || ShowWindDirection ||
         ShowWindGusts || ShowCloudCover || ShowPrecipitation || ShowRain || ShowShowers || ShowSnowfall ||
         ShowPressure || ShowSurfacePressure || ShowDayNight;
 
@@ -205,11 +261,31 @@ public sealed class WeatherOptions : ObservableSettings
 
     [JsonIgnore] public bool ShowsAnything => ShowsWeather || ShowsSun;
 
-    /// <summary>On, with a place and something to show.</summary>
-    [JsonIgnore] public bool IsOn => Enabled && HasPlace && ShowsAnything;
+    /// <summary>The temperature is shown, and it's your own sensor's (this needs no place).</summary>
+    [JsonIgnore] public bool ShowsOwnTemperature => ShowTemperature && OwnTemperature;
 
-    /// <summary>On, with a place and something from Open-Meteo to show (so the weather is fetched).</summary>
-    [JsonIgnore] public bool NeedsWeather => Enabled && HasPlace && ShowsWeather;
+    [JsonIgnore] public bool ShowsOwnHumidity => ShowHumidity && OwnHumidity;
+
+    /// <summary>Something chosen that your own sensors don't give.</summary>
+    [JsonIgnore]
+    public bool NeedsPlace =>
+        ShowsOtherWeather || ShowsSun || (ShowTemperature && !OwnTemperature) || (ShowHumidity && !OwnHumidity);
+
+    /// <summary>On, with something to show (and a place, for all but your own sensors' values).</summary>
+    [JsonIgnore] public bool IsOn => Enabled && ((HasPlace && ShowsAnything) || ShowsOwnTemperature || ShowsOwnHumidity);
+
+    /// <summary>
+    /// On, with a place and something from Open-Meteo to show (so the weather is fetched). With only the temperature
+    /// or humidity chosen, your own sensors' readings make that unnecessary for as long as they come in.
+    /// </summary>
+    [JsonIgnore] public bool NeedsWeather => NeedsWeatherWith(MqttSensor.Current(SensorKind.Temperature), MqttSensor.Current(SensorKind.Humidity));
+
+    public bool NeedsWeatherWith(double? ownCelsius, double? ownHumidity = null)
+    {
+        bool Online(bool shown, bool own, double? value) => shown && (!own || (OnlineWhenSensorQuiet && value == null));
+        return Enabled && HasPlace &&
+               (ShowsOtherWeather || Online(ShowTemperature, OwnTemperature, ownCelsius) || Online(ShowHumidity, OwnHumidity, ownHumidity));
+    }
 
     public void SetPlace(WeatherPlace place)
     {
@@ -226,25 +302,34 @@ public sealed class WeatherOptions : ObservableSettings
 
     /// <summary>
     /// The weather line to show now, or null (off, no place or nothing chosen). Without recent weather from
-    /// Open-Meteo, only the sun's part (if any) is shown.
+    /// Open-Meteo, only your own sensors' values and the sun's part (if any) are shown.
     /// </summary>
     /// <param name="twelveHour">Times as 7:12 AM (as the date and time is shown) instead of 07:12.</param>
     public string? CurrentText(bool twelveHour)
     {
         if (!IsOn) return null;
         var reading = WeatherService.Latest;
-        if (reading != null && (!reading.IsFor(Latitude!.Value, Longitude!.Value) || !reading.IsRecent)) reading = null;
-        return Describe(reading, DateTime.UtcNow, twelveHour);
+        if (reading != null && (!HasPlace || !reading.IsFor(Latitude!.Value, Longitude!.Value) || !reading.IsRecent)) reading = null;
+        return Describe(reading, DateTime.UtcNow, twelveHour, MqttSensor.Current(SensorKind.Temperature), MqttSensor.Current(SensorKind.Humidity));
     }
 
     /// <summary>
     /// The chosen values of <paramref name="r"/> in the chosen units, then the sun's at <paramref name="nowUtc"/>
     /// (in this PC's time zone), e.g. "41°F · Light rain · Sunset 4:21 PM".
     /// </summary>
-    public string? Describe(WeatherReading? r, DateTime nowUtc, bool twelveHour)
+    /// <param name="ownCelsius">What your own sensor says now, if there's a recent reading (used when it's chosen).</param>
+    /// <param name="ownHumidity">The same for the humidity.</param>
+    public string? Describe(WeatherReading? r, DateTime nowUtc, bool twelveHour, double? ownCelsius = null, double? ownHumidity = null)
     {
         var parts = new List<string>();
-        if (r != null) AddWeather(parts, r);
+        var temperature = !OwnTemperature ? r?.TemperatureC : ownCelsius ?? (OnlineWhenSensorQuiet ? r?.TemperatureC : null);
+        if (ShowTemperature && temperature is { } t) parts.Add(WithText(TemperatureText, Temperature(t)));
+        // The humidity is always right after the temperature
+        if (ShowsOwnHumidity && ownHumidity is { } own) parts.Add(WithText(HumidityText, Number(own, ShowHumidityDecimals ? "0.0" : "0") + "%"));
+        else if (ShowHumidity && (!OwnHumidity || OnlineWhenSensorQuiet) && r?.HumidityPercent is { } humidity) parts.Add(WithText(HumidityText, Whole(humidity) + "%"));
+        if (r != null && ShowConditions && r.WeatherCode is { } code && WeatherReading.Conditions(code) is { } words) parts.Add(words);
+        if (r != null && ShowFeelsLike && r.FeelsLikeC is { } feels) parts.Add("Feels like " + Temperature(feels));
+        if (r != null) AddWind(parts, r);
         if (HasPlace && ShowsSun)
         {
             try { AddSun(parts, nowUtc, twelveHour); }
@@ -282,12 +367,9 @@ public sealed class WeatherOptions : ObservableSettings
         }
     }
 
-    private void AddWeather(List<string> parts, WeatherReading r)
+    /// <summary>The wind and what follows it.</summary>
+    private void AddWind(List<string> parts, WeatherReading r)
     {
-        if (ShowTemperature && r.TemperatureC is { } t) parts.Add(Temperature(t));
-        if (ShowConditions && r.WeatherCode is { } code && WeatherReading.Conditions(code) is { } words) parts.Add(words);
-        if (ShowFeelsLike && r.FeelsLikeC is { } feels) parts.Add("Feels like " + Temperature(feels));
-        if (ShowHumidity && r.HumidityPercent is { } humidity) parts.Add($"Humidity {Whole(humidity)}%");
         if (ShowWindSpeed && r.WindKmh is { } wind)
             parts.Add("Wind " + Speed(wind) + (ShowWindDirection && r.WindDirection is { } d ? " " + Compass(d) : ""));
         else if (ShowWindDirection && r.WindDirection is { } from)
@@ -303,9 +385,11 @@ public sealed class WeatherOptions : ObservableSettings
         if (ShowDayNight && r.IsDay is { } day) parts.Add(day ? "Day" : "Night");
     }
 
+    private static string WithText(string text, string value) => text.Trim() is { Length: > 0 } words ? words + " " + value : value;
+
     private string Temperature(double celsius) => TemperatureUnit == TemperatureUnit.Fahrenheit
-        ? Whole(celsius * 9 / 5 + 32) + "°F"
-        : Whole(celsius) + "°C";
+        ? Number(celsius * 9 / 5 + 32, ShowDecimals ? "0.0" : "0") + "°F"
+        : Number(celsius, ShowDecimals ? "0.0" : "0") + "°C";
 
     private string Speed(double kmh) => WindSpeedUnit switch
     {

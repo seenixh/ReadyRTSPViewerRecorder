@@ -133,6 +133,7 @@ public partial class MainWindow : Window
         LoadDetectionSettingsIntoUi();
         LoadActivitySettingsIntoUi();
         SetUpWeather();
+        SetUpSensor();
 
         _uiReady = true;
         OnOverlayChanged();
@@ -222,6 +223,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        SaveSensorSettings(); // (a box that's still being typed in)
         SaveSettingsFromUi();
         _closing = true;
         _viewer?.Close();
@@ -238,6 +240,9 @@ public partial class MainWindow : Window
         PreviewOverlay.Settings = null;
         _placeSearch?.Cancel();
         _weather.Dispose();
+        _sensorSearch?.Cancel();
+        _temperatureSensor.Dispose();
+        _humiditySensor.Dispose();
         StopWebServerForExit();
         _detections.Dispose();
         _hotkey?.Dispose();

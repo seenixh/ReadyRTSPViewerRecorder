@@ -33,6 +33,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ClearButtons.Register();
         // Checks of the update logic (nothing else is started): --update-selftest result.txt
         if (e.Args.Length == 2 && e.Args[0] == "--update-selftest")
         {

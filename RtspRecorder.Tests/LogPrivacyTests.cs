@@ -62,6 +62,10 @@ public class LogPrivacyTests
     public void Masks_email_addresses() =>
         Assert.Equal("Alerts go to <email>.", LogPrivacy.Scrub("Alerts go to someone@example.com."));
 
+    [Fact]
+    public void Leaves_a_function_in_Setups_log() // (it isn't an email address)
+        => Assert.Equal("Function and DLL name: CreateMutexW@kernel32.dll", LogPrivacy.Scrub("Function and DLL name: CreateMutexW@kernel32.dll"));
+
     [Theory]
     [InlineData(@"Saved C:\Users\SomeoneElse\Videos\cam.mp4", @"Saved C:\Users\<user>\Videos\cam.mp4")]
     [InlineData("-i C\\:/Users/SomeoneElse/Videos/x.mp4", "-i C\\:/Users/<user>/Videos/x.mp4")]  // FFmpeg's way

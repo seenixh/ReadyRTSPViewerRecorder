@@ -29,7 +29,7 @@ not real camera footage. Bigfoot's visit to the bird bath is marked as a person.
 
 ## Install it
 
-Download `ReadyRTSPViewerRecorder-1.17.1-Setup.exe` from the
+Download `ReadyRTSPViewerRecorder-1.18.2-Setup.exe` from the
 [Releases page](https://github.com/seenixh/ReadyRTSPViewerRecorder/releases/latest) and run it (or build it
 yourself, see [Building from source](#building-from-source)). It works on 64-bit Windows 10 (1809 or later)
 and Windows 11, and needs nothing else installed because the .NET runtime is included.
@@ -65,7 +65,7 @@ time. Choose **More info**, then **Run anyway**.
 To install without any windows (for example from a script), run Setup like this in PowerShell:
 
 ```powershell
-.\ReadyRTSPViewerRecorder-1.17.1-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
+.\ReadyRTSPViewerRecorder-1.18.2-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
 ```
 
 - It installs for the current user, in `%LOCALAPPDATA%\Programs\Ready RTSP Viewer-Recorder`, or upgrades an
@@ -314,6 +314,31 @@ recordings**, **Overlay**, **Detection**, **Alerts**, **General**, **Viewer**, *
     minutes), pressure at sea level, surface pressure, and day or night. It's the weather for the place,
     updated every 15 minutes, not measured at the camera. Without an update for over an hour (no internet),
     it goes off the picture rather than stay there out of date.
+  - **Temperature and humidity from your own sensors (MQTT, such as Home Assistant's):** tick **My temperature**,
+    **My humidity** or both, and your sensor's value is shown instead of Open-Meteo's, on the live picture and in
+    recordings. It changes as soon as the sensor sends a new one.
+    - Type the address of the MQTT broker (with Home Assistant's Mosquitto broker, that's Home Assistant's own
+      address, e.g. `homeassistant.local`), and the user name and password for it. The password is stored
+      encrypted for your Windows account. **Secure connection (TLS)** is for a broker that's set up for it,
+      with a certificate this PC trusts.
+    - The **Port** is MQTT's own, usually 1883. Home Assistant's 8123 is its web page, which has no MQTT: if you
+      type it, the app fills in 1883 instead.
+    - **Find my sensors** lists the temperatures and humidities on the broker with what they say now; choose
+      yours. It finds devices that announce themselves to Home Assistant (Zigbee2MQTT, ESPHome and others), and
+      other messages with a temperature or humidity in them (Tasmota, for example).
+    - Or type the **topic** yourself. If its messages have several values, such as
+      `{"temperature": 41.2, "humidity": 60}`, type the **Value's name** (`temperature`; one inside another is
+      `outside.temperature`). The two can be on the same topic or on different ones. **The sensor sends** is the
+      temperature's unit there; the unit shown is set under **Units**.
+    - The reading has to be on MQTT. Home Assistant doesn't put its other sensors there by itself; its
+      [MQTT Statestream](https://www.home-assistant.io/integrations/mqtt_statestream/) can.
+    - When a sensor sends nothing for over an hour (75 minutes), its value isn't shown any more. Open-Meteo's is
+      shown then, or none, as you choose.
+    - Your own sensors need no place and no internet. The app only listens: it never sends anything to them.
+  - **Temperature and humidity your way:** the humidity is always right after the temperature. **Text before
+    temperature** and **Text before humidity** put your own words before them (`Outside 41°F · Humidity 60%`);
+    empty, it's just the value (`41°F · 60%`). **Decimal** shows 41.2°F instead of 41°F (Feels like too), or 60.4%
+    instead of 60%, each on its own. Open-Meteo's humidity only comes in whole numbers.
   - **Sun (worked out on this PC from the place, no internet needed):** the light now (Night, Astronomical
     dawn, Nautical dawn, Civil dawn, Day, Civil twilight, Nautical twilight, Astronomical twilight), when
     each starts today (astronomical, nautical and civil dawn, sunrise, sunset, nautical and astronomical
@@ -874,7 +899,8 @@ the app's version and Windows.
 - **Nothing personal is kept:** your user name and this PC's name, the home folder in paths
   (`C:\Users\<name>` becomes `%USERPROFILE%`), email addresses, IP addresses (IPv4 and IPv6, such as the
   address of a browser that signed in to the web page), the camera's address and any
-  login in it, the place chosen for the weather and its coordinates are masked as each line is written, and
+  login in it, the address of an MQTT broker and the user name for it, the place chosen for the weather and
+  its coordinates are masked as each line is written, and
   again when the file is saved. The names of cameras and of the positions saved in them aren't logged.
 
 ## Building from source
@@ -890,6 +916,7 @@ FFmpeg's segment muxer for recording. The recording logic is in `Services\Ffmpeg
 There are tests (xUnit) for the log's masking of personal details (what must be masked and what must stay),
 the date and time's format, its outline and background, changing it while recording, noticing that nothing is being recorded, the names used when the clocks go back,
 the settings file's copy, the updates' logs, finding and moving cameras (against a pretend camera on this PC),
+the temperature and humidity from your own sensors (reading their messages, and the connection, against a practice MQTT broker on this PC),
 and telling a camera that turns from things that move in front of it:
 
 ```powershell

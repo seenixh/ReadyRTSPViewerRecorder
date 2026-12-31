@@ -27,12 +27,13 @@ public static class LogPrivacy
         @"(?<lead>[\\/]users[\\/]+)(?!(?:public|default|all users|default user)(?:[\\/]|$))[^\\/\r\n:*?""<>|']+",
         Options | RegexOptions.Compiled);
 
+    // (not the "CreateFileW@kernel32.dll" of Setup's own logs)
     private static readonly Regex Email = new(
-        @"[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}", Options | RegexOptions.Compiled);
+        @"[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.(?!dll\b)[A-Z]{2,}", Options | RegexOptions.Compiled);
 
     // An address: rtsp://user:password@camera:554/stream, http://pc-name:8080/ (the scheme, an optional login, the host)
     private static readonly Regex Address = new(
-        @"(?<scheme>\b(?:rtsps?|rtmps?|rtp|srt|udp|tcp|https?|wss?|mms)://)(?<login>[^/\s@'""]+@)?(?<host>\[[^\]\s]+\]|[^/\s:'""?#)\]]+)",
+        @"(?<scheme>\b(?:rtsps?|rtmps?|rtp|srt|udp|tcp|https?|wss?|mms|mqtts?)://)(?<login>[^/\s@'""]+@)?(?<host>\[[^\]\s]+\]|[^/\s:'""?#)\]]+)",
         Options | RegexOptions.Compiled);
 
     // Four numbers 0-255, but not a version number (1.8.0.0, Version=10.0.0.0) and not this PC itself (127.x.x.x).
@@ -69,7 +70,7 @@ public static class LogPrivacy
     {
         "user", "users", "admin", "administrator", "owner", "guest", "ready", "rtsp", "viewer", "recorder", "record",
         "recording", "recordings", "camera", "cam", "video", "videos", "stream", "live", "default", "public", "pc", "home",
-        "web", "local", "localhost", "ffmpeg", "weather", "clip", "clips",
+        "web", "local", "localhost", "ffmpeg", "weather", "clip", "clips", "mqtt", "broker", "sensor", "temperature",
     };
 
     private static readonly string Profile = Folder(Environment.SpecialFolder.UserProfile);
